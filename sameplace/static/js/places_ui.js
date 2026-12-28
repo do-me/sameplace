@@ -24,16 +24,6 @@
     });
   }
 
-  function getStateQueryString() {
-    const current = new URLSearchParams(window.location.search);
-    const filtered = new URLSearchParams();
-    URL_STATE_KEYS.forEach((k) => {
-      const v = current.get(k);
-      if (v) filtered.set(k, v);
-    });
-    return filtered.toString();
-  }
-
   const SameplaceState = {
     getParam(name) {
       return new URLSearchParams(window.location.search).get(name);
@@ -51,9 +41,8 @@
       }
       syncStateLinks();
     },
-    getQueryString: getStateQueryString,
     withState(rawUrl) {
-      const url = new URL(rawUrl, window.location.origin);
+      const url = new URL(rawUrl, window.location.href);
       const current = new URLSearchParams(window.location.search);
       URL_STATE_KEYS.forEach((k) => {
         const v = current.get(k);
@@ -121,7 +110,12 @@
     const tipRect = tip.getBoundingClientRect();
     const gap = 6;
     const topbar = document.querySelector('.sp-topbar');
-    const minTop = topbar ? Math.max(8, Math.ceil(topbar.getBoundingClientRect().bottom) + 4) : 8;
+    const panelScroll = button.closest('.sp-panel-scroll');
+    const minTop = Math.max(
+      8,
+      topbar ? Math.ceil(topbar.getBoundingClientRect().bottom) + 4 : 8,
+      panelScroll ? Math.ceil(panelScroll.getBoundingClientRect().top) + 4 : 8
+    );
     const topAbove = btnRect.top - tipRect.height - gap;
     const top =
       topAbove >= minTop
@@ -236,7 +230,7 @@
       window.addEventListener('resize', syncOpenPosition);
       if (hasNativePopover) {
         pairs.forEach(({ trigger, target }) => {
-          target.addEventListener('toggle', (e) => {
+          target.addEventListener('beforetoggle', (e) => {
             if (e.newState === 'open') positionPopoverFallback(trigger, target);
           });
         });
@@ -452,7 +446,7 @@
 
   window.SameplaceUI = {
     hasOpenPopover() {
-      return Boolean(getOpenPopover());
+      return Boolean(getOpenPopover() || document.querySelector('#sp-ml-layers-panel:not([hidden])'));
     },
     openGuide() {
       const link = document.querySelector('[data-guide-link]');

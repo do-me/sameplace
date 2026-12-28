@@ -574,8 +574,7 @@
     recenterWrap.querySelector('#sp-ml-recenter').addEventListener('click', () => fitToPair(true));
     quickToggle.addEventListener('click', toggleSatellite);
 
-    layersBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
+    layersBtn.addEventListener('click', () => {
       const willOpen = layersPanel.hidden;
       layersPanel.hidden = !willOpen;
       layersBtn.setAttribute('aria-expanded', String(willOpen));
@@ -584,6 +583,14 @@
     document.addEventListener('click', (e) => {
       if (!layersPanel.hidden && !recenterWrap.contains(e.target)) {
         closeLayersPanel();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !layersPanel.hidden) {
+        e.preventDefault();
+        closeLayersPanel();
+        layersBtn.focus({ preventScroll: true });
       }
     });
 

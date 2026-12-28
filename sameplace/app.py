@@ -616,7 +616,8 @@ def _places_pair_context(
                         "code": vote_code,
                         "label": PLACES_LABEL_DISPLAY.get(vote_code, vote_code),
                     }
-                    user_note = res.get("notes") or ""
+                    raw_note = res.get("notes")
+                    user_note = "" if pd.isna(raw_note) else str(raw_note)
                 break
 
     map_config = {

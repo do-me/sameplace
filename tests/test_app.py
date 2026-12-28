@@ -325,6 +325,27 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
     assert "rebranded" in revisited
 
 
+def test_places_reloaded_empty_notes_do_not_prefill_nan(pairs_path):
+    import re
+
+    key = DEFAULT_KEYS[0]
+    app1 = create_app(str(pairs_path), annotation_redundancy=0, consensus_margin=1)
+    client1 = app1.test_client()
+    assert client1.post("/start-session", data={"username": "alice", "labelmode": "remaining", "dataset": "pairs"}).status_code == 200
+    assert client1.post("/places/store-label", data={**key_form(key), "label": MATCH, "notes": ""}).status_code == 303
+
+    # Reload from the persisted CSV where pandas parses an all-empty notes column as float NaN
+    app2 = create_app(str(pairs_path), annotation_redundancy=0, consensus_margin=1)
+    client2 = app2.test_client()
+    assert client2.post("/start-session", data={"username": "alice", "labelmode": "remaining", "dataset": "pairs"}).status_code == 200
+
+    revisited = client2.get(pair_url(app2, key)).get_data(as_text=True)
+    match = re.search(r'<input[^>]*id="label-notes"[^>]*value="([^"]*)"', revisited)
+    assert match is not None
+    assert match.group(1) == ""
+    assert 'value="nan"' not in revisited
+
+
 def test_places_ui_missing_name_omits_translate_and_copy(write_pairs):
     from tests.conftest import pair, place
 
