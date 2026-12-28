@@ -559,7 +559,11 @@ def _format_notes(notes: dict) -> str:
     """
     Format labeling notes for display.
     """
-    return "\n".join(f"{u}: {n}" for u, n in notes.items())
+    return "\n".join(
+        f"{u}: {n}"
+        for u, n in notes.items()
+        if not pd.isna(n) and str(n).strip()
+    )
 
 
 def _ui_state_params(mapping) -> Dict[str, str]:

@@ -345,6 +345,10 @@ def test_places_reloaded_empty_notes_do_not_prefill_nan(pairs_path):
     assert match.group(1) == ""
     assert 'value="nan"' not in revisited
 
+    review = client2.get(pair_url(app2, key, "labeling.review_pair")).get_data(as_text=True)
+    assert "sp-review-notes" not in review
+    assert "alice: nan" not in review
+
 
 def test_places_ui_missing_name_omits_translate_and_copy(write_pairs):
     from tests.conftest import pair, place
