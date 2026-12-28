@@ -131,7 +131,7 @@
     </thead>
     <tbody>
       <tr class="sp-row-a" data-pin-hover="A">
-        <th scope="row" class="sp-rec-cell" title="Record A (ID: {{ ctx.record_id_a }})">
+        <th scope="row" class="sp-rec-cell" abbr="Record A" title="Record A (ID: {{ ctx.record_id_a }})">
           <div class="sp-rec-cell-inner">
             <span class="sp-rec-tag sp-rec-tag-a">A</span>
             {{ lookup_actions('A', '1', 'rec-a-name', rec_a, ctx.maps_query_a, ctx.web_query_a, ctx.coords_a) }}
@@ -149,7 +149,7 @@
         <td class="{{ 'is-same' if st.provider == 'same' else '' }}" title="ID: {{ ctx.record_id_a }}">{{ rec_a.provider }}</td>
       </tr>
       <tr class="sp-row-b" data-pin-hover="B">
-        <th scope="row" class="sp-rec-cell" title="Record B (ID: {{ ctx.record_id_b }})">
+        <th scope="row" class="sp-rec-cell" abbr="Record B" title="Record B (ID: {{ ctx.record_id_b }})">
           <div class="sp-rec-cell-inner">
             <span class="sp-rec-tag sp-rec-tag-b">B</span>
             {{ lookup_actions('B', '2', 'rec-b-name', rec_b, ctx.maps_query_b, ctx.web_query_b, ctx.coords_b) }}
@@ -176,13 +176,13 @@
     <thead>
       <tr>
         <th scope="col">Field</th>
-        <th scope="col" class="sp-vhead-a" data-pin-hover="A" title="ID: {{ ctx.record_id_a }}">
+        <th scope="col" class="sp-vhead-a" abbr="Record A" data-pin-hover="A" title="ID: {{ ctx.record_id_a }}">
           <div class="sp-vhead-inner">
             <span class="sp-vhead-label">Record A</span>
             {{ lookup_actions('A', '1', 'rec-a-name-v', rec_a, ctx.maps_query_a, ctx.web_query_a, ctx.coords_a) }}
           </div>
         </th>
-        <th scope="col" class="sp-vhead-b" data-pin-hover="B" title="ID: {{ ctx.record_id_b }}">
+        <th scope="col" class="sp-vhead-b" abbr="Record B" data-pin-hover="B" title="ID: {{ ctx.record_id_b }}">
           <div class="sp-vhead-inner">
             <span class="sp-vhead-label">Record B</span>
             {{ lookup_actions('B', '2', 'rec-b-name-v', rec_b, ctx.maps_query_b, ctx.web_query_b, ctx.coords_b) }}

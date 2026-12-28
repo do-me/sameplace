@@ -17,11 +17,10 @@
 
   /* ---------- URL Query Param State Sync ---------- */
   function syncStateLinks() {
-    const qs = getStateQueryString();
     document.querySelectorAll('a[data-preserve-state]').forEach((link) => {
       const base = link.dataset.baseHref || link.getAttribute('href').split('?')[0];
       link.dataset.baseHref = base;
-      link.setAttribute('href', qs ? `${base}?${qs}` : base);
+      link.setAttribute('href', SameplaceState.withState(base));
     });
   }
 
@@ -54,15 +53,20 @@
     },
     getQueryString: getStateQueryString,
     withState(rawUrl) {
-      const qs = getStateQueryString();
-      if (!qs) return rawUrl;
-      const sep = rawUrl.includes('?') ? '&' : '?';
-      return `${rawUrl}${sep}${qs}`;
+      const url = new URL(rawUrl, window.location.origin);
+      const current = new URLSearchParams(window.location.search);
+      URL_STATE_KEYS.forEach((k) => {
+        const v = current.get(k);
+        if (v) url.searchParams.set(k, v);
+        else url.searchParams.delete(k);
+      });
+      return `${url.pathname}${url.search}${url.hash}`;
     },
   };
   window.SameplaceState = SameplaceState;
 
   const copyTimers = new WeakMap();
+  const activeCopyButtons = new Set();
   let lastCopyAnnouncement = '';
 
   function legacyCopy(text) {
@@ -80,13 +84,47 @@
     }
   }
 
+  function clearCopyTimers(button) {
+    const timers = copyTimers.get(button);
+    if (!timers) return;
+    clearTimeout(timers.hide);
+    clearTimeout(timers.clear);
+    copyTimers.delete(button);
+  }
+
+  function dismissCopyTip(button, immediate) {
+    const tip = button.nextElementSibling;
+    clearCopyTimers(button);
+    button.removeAttribute('data-copied');
+    button.removeAttribute('data-failed');
+    activeCopyButtons.delete(button);
+    if (!tip) return;
+    if (immediate) {
+      tip.textContent = '';
+    } else {
+      const clearId = setTimeout(() => {
+        if (!button.hasAttribute('data-copied') && !button.hasAttribute('data-failed')) {
+          tip.textContent = '';
+        }
+      }, 200);
+      copyTimers.set(button, { hide: null, clear: clearId });
+    }
+  }
+
+  function dismissActiveCopyTips() {
+    if (!activeCopyButtons.size) return;
+    Array.from(activeCopyButtons).forEach((btn) => dismissCopyTip(btn, true));
+  }
+
   function positionCopyTip(button, tip) {
     const btnRect = button.getBoundingClientRect();
     const tipRect = tip.getBoundingClientRect();
     const gap = 6;
+    const topbar = document.querySelector('.sp-topbar');
+    const minTop = topbar ? Math.max(8, Math.ceil(topbar.getBoundingClientRect().bottom) + 4) : 8;
     const topAbove = btnRect.top - tipRect.height - gap;
     const top =
-      topAbove >= 8
+      topAbove >= minTop
         ? topAbove
         : Math.min(window.innerHeight - tipRect.height - 8, btnRect.bottom + gap);
     const centeredLeft = btnRect.left + (btnRect.width - tipRect.width) / 2;
@@ -97,28 +135,23 @@
 
   function reportCopy(button, ok) {
     const tip = button.nextElementSibling;
-    clearTimeout(copyTimers.get(button));
+    clearCopyTimers(button);
     button.removeAttribute('data-copied');
     button.removeAttribute('data-failed');
     let message = ok ? 'Copied' : 'Copy failed';
     if (message === lastCopyAnnouncement) message += '\u00A0';
     lastCopyAnnouncement = message;
-    if (tip) tip.textContent = '';
-    void button.offsetWidth;
-    button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
-    requestAnimationFrame(() => {
-      if (!tip) return;
+    if (tip) {
       tip.textContent = message;
       positionCopyTip(button, tip);
-    });
-    copyTimers.set(
-      button,
-      setTimeout(() => {
-        button.removeAttribute('data-copied');
-        button.removeAttribute('data-failed');
-        if (tip) tip.textContent = '';
-      }, 1800)
-    );
+      void tip.offsetWidth;
+    } else {
+      void button.offsetWidth;
+    }
+    button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+    activeCopyButtons.add(button);
+    const hideId = setTimeout(() => dismissCopyTip(button, false), 1800);
+    copyTimers.set(button, { hide: hideId, clear: null });
   }
 
   async function runCopy(button, target) {
@@ -163,6 +196,8 @@
         if (target) runCopy(button, target);
       });
     }
+    document.addEventListener('scroll', dismissActiveCopyTips, true);
+    window.addEventListener('resize', dismissActiveCopyTips);
   }
 
   function getOpenPopover() {
@@ -172,52 +207,74 @@
     return document.querySelector('[popover].sp-popover.\\:popover-open');
   }
 
-  function closeOpenPopover() {
-    const open = getOpenPopover();
-    if (!open) return false;
-    if (typeof open.hidePopover === 'function') {
-      open.hidePopover();
-    } else {
-      open.classList.remove(':popover-open');
-    }
-    return true;
+  function positionPopoverFallback(trigger, target) {
+    if (!trigger || !target || window.CSS?.supports?.('position-area', 'block-end')) return;
+    const r = trigger.getBoundingClientRect();
+    target.style.top = `${Math.round(r.bottom + 6)}px`;
+    target.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
+    target.style.left = 'auto';
+    target.style.bottom = 'auto';
   }
 
   function initPopoverFallback() {
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && getOpenPopover()) {
-        closeOpenPopover();
-      }
-    });
-
-    if (Object.hasOwn(HTMLElement.prototype, 'popover')) return;
+    const hasNativePopover = Object.hasOwn(HTMLElement.prototype, 'popover');
+    const hasAnchorPos = Boolean(window.CSS?.supports?.('position-area', 'block-end'));
     const pairs = [];
     document.querySelectorAll('[popovertarget]').forEach((trigger) => {
       const target = document.getElementById(trigger.getAttribute('popovertarget'));
-      if (!target) return;
-      pairs.push({ trigger, target });
-      trigger.addEventListener('click', (e) => {
-        e.stopPropagation();
+      if (target) pairs.push({ trigger, target });
+    });
+    if (!pairs.length) return;
+
+    if (!hasAnchorPos) {
+      const syncOpenPosition = () => {
+        const open = getOpenPopover();
+        if (!open) return;
+        const match = pairs.find((p) => p.target === open);
+        if (match) positionPopoverFallback(match.trigger, match.target);
+      };
+      window.addEventListener('resize', syncOpenPosition);
+      if (hasNativePopover) {
+        pairs.forEach(({ trigger, target }) => {
+          target.addEventListener('toggle', (e) => {
+            if (e.newState === 'open') positionPopoverFallback(trigger, target);
+          });
+        });
+      }
+    }
+
+    if (hasNativePopover) return;
+
+    pairs.forEach(({ trigger, target }) => {
+      trigger.addEventListener('click', () => {
         const willOpen = !target.classList.contains(':popover-open');
         pairs.forEach((p) => {
           if (p.target !== target) p.target.classList.remove(':popover-open');
         });
         target.classList.toggle(':popover-open', willOpen);
+        if (willOpen) positionPopoverFallback(trigger, target);
       });
     });
-    if (pairs.length) {
-      document.addEventListener('click', (e) => {
-        pairs.forEach(({ trigger, target }) => {
-          if (!target.contains(e.target) && !trigger.contains(e.target)) {
-            target.classList.remove(':popover-open');
-          }
-        });
+
+    document.addEventListener('click', (e) => {
+      pairs.forEach(({ trigger, target }) => {
+        if (!target.contains(e.target) && !trigger.contains(e.target)) {
+          target.classList.remove(':popover-open');
+        }
       });
-    }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const open = pairs.find((p) => p.target.classList.contains(':popover-open'));
+      if (!open) return;
+      open.target.classList.remove(':popover-open');
+      open.trigger.focus({ preventScroll: true });
+    });
   }
 
   function initHighlightMatches() {
-    const workspace = document.getElementById('sp-workspace');
+    const root = document.documentElement;
     const toggle = document.getElementById('sp-setting-highlight-matches');
     if (toggle && !('switch' in HTMLInputElement.prototype)) {
       toggle.setAttribute('role', 'switch');
@@ -233,10 +290,8 @@
     }
 
     function apply(nextEnabled, persist) {
-      if (workspace) {
-        if (nextEnabled) delete workspace.dataset.highlightMatches;
-        else workspace.dataset.highlightMatches = 'off';
-      }
+      if (nextEnabled) delete root.dataset.highlightMatches;
+      else root.dataset.highlightMatches = 'off';
       if (toggle) toggle.checked = nextEnabled;
       if (persist) {
         try {

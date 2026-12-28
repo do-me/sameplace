@@ -218,13 +218,6 @@
             window.SameplaceUI?.recenterMap();
         }
     }
-
-    window.addEventListener('message', function(event) {
-        if (event.origin !== window.location.origin) return;
-        if (event.data?.type === 'sameplace:keydown') {
-            handlePlacesKey(event.data.key);
-        }
-    });
     {% endif %}
 
     document.addEventListener('keydown', function(event) {

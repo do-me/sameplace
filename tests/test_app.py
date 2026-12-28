@@ -164,7 +164,11 @@ def test_buildings_pair_url_unchanged(tmp_path):
         url = url_for("labeling.label_pair", ft="buildings", first=id_existing, second=id_new)
 
     assert url == f"/buildings/label/{id_existing}/{id_new}"
-    assert client.get(url).status_code == 200
+    resp = client.get(url)
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    for places_only in ("places-settings-popover", "places.css", "places_ui.js", "places_map.js"):
+        assert places_only not in html
 
 
 def test_haversine_distance_and_formatting():
@@ -261,6 +265,43 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
     ):
         assert expected in page
 
+    # Structural check: sp-rec-actions live inside <th> with abbr="Record A"/"Record B", never inside td.sp-cell-name
+    from html.parser import HTMLParser
+
+    class TableStructureParser(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.stack = []
+            self.action_parents = []
+            self.name_td_has_actions = False
+
+        def handle_starttag(self, tag, attrs):
+            attr_map = dict(attrs)
+            classes = set((attr_map.get("class") or "").split())
+            if "sp-rec-actions" in classes:
+                th_ancestor = next((a for t, a in reversed(self.stack) if t == "th"), None)
+                td_ancestor = next((a for t, a in reversed(self.stack) if t == "td"), None)
+                self.action_parents.append((th_ancestor.get("abbr") if th_ancestor else None, td_ancestor is not None))
+                if td_ancestor and "sp-cell-name" in (td_ancestor.get("class") or "").split():
+                    self.name_td_has_actions = True
+            self.stack.append((tag, attr_map))
+
+        def handle_endtag(self, tag):
+            while self.stack:
+                popped, _ = self.stack.pop()
+                if popped == tag:
+                    break
+
+    parser = TableStructureParser()
+    parser.feed(page)
+    assert parser.action_parents == [
+        ("Record A", False),
+        ("Record B", False),
+        ("Record A", False),
+        ("Record B", False),
+    ]
+    assert not parser.name_td_has_actions
+
     # Both horizontal and vertical tables embed lookup icons inside the Record cell, not Name
     assert page.count('class="sp-rec-actions"') == 4
     assert "sp-name-actions" not in page
@@ -284,6 +325,29 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
     assert "rebranded" in revisited
 
 
+def test_places_ui_missing_name_omits_translate_and_copy(write_pairs):
+    from tests.conftest import pair, place
+
+    rows = [
+        pair(
+            place("cand-1", "meta", 13.40, 52.52, "Named Place"),
+            dict(id="base-1", dataset="osm", lon=13.4001, lat=52.5201, name=None),
+        )
+    ]
+    path = write_pairs(rows=rows, name="missing.parquet")
+    app = create_app(str(path), annotation_redundancy=0, consensus_margin=1)
+    client = app.test_client()
+    assert client.post("/start-session", data={"username": "alice", "labelmode": "remaining", "dataset": "missing"}).status_code == 200
+
+    page = client.get(pair_url(app, ("cand-1", "meta", "base-1", "osm"))).get_data(as_text=True)
+    assert 'aria-label="Open Record A in Google Maps"' in page
+    assert 'aria-label="Open Street View at Record A"' in page
+    assert 'aria-label="Translate Record A name"' not in page
+    assert 'aria-label="Copy Record A name"' not in page
+    assert 'aria-label="Translate Record B name"' in page
+    assert 'aria-label="Copy Record B name"' in page
+
+
 def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     resp = client.get("/places/label?view=vertical&style=openfreemap-liberty&split=60")
     assert resp.status_code == 302
@@ -305,6 +369,7 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
 def test_places_review_and_tutorial_render_cleanly(app, client):
     import json
     import re
+    from urllib.parse import parse_qs
 
     guide_url = "https://docs.overturemaps.org/guides/places/labeling-guide/"
     tutorial = client.get("/places/").get_data(as_text=True)
@@ -317,12 +382,18 @@ def test_places_review_and_tutorial_render_cleanly(app, client):
 
     key = DEFAULT_KEYS[0]
     client.post("/places/store-label", data={**key_form(key), "label": "moved", "notes": "confirmed relocation"})
-    review = client.get(pair_url(app, key, "labeling.review_pair")).get_data(as_text=True)
+    review = client.get(
+        f"{pair_url(app, key, 'labeling.review_pair')}?view=vertical&style=osm-vector&split=60"
+    ).get_data(as_text=True)
     assert "Moved" in review
     assert "confirmed relocation" in review
+    assert 'id="places-settings-popover"' in review
     assert 'data-layout-mode="horizontal"' in review
     assert 'data-layout-mode="vertical"' in review
     match = re.search(r"function relabel\(\)\s*\{\s*window\.location\.href\s*=\s*withUiState\((\"[^\"]+\")\)", review)
     assert match is not None
-    assert json.loads(match.group(1)) == pair_url(app, key)
+    relabel_href = json.loads(match.group(1))
+    parsed = urlsplit(relabel_href)
+    assert parsed.path == pair_url(app, key)
+    assert parse_qs(parsed.query) == {"view": ["vertical"], "style": ["osm-vector"], "split": ["60"]}
 

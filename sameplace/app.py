@@ -311,7 +311,6 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
             label_text=_summarize_labels(counts, label),
             label_notes=_format_notes(notes),
             review_counts=review_counts,
-            review_notes_dict=notes,
             relabel_url=relabel_url,
             has_prev=idx > 0,
             has_next=subsequent_key is not None,
@@ -561,9 +560,6 @@ def _format_notes(notes: dict) -> str:
     Format labeling notes for display.
     """
     return "\n".join(f"{u}: {n}" for u, n in notes.items())
-
-
-UI_STATE_KEYS = ("view", "style", "split")
 
 
 def _ui_state_params(mapping) -> Dict[str, str]:

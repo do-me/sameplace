@@ -8,6 +8,12 @@
     {% if g.ft == 'buildings' %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/common.css') }}" />
     {% else %}
+    <script>
+      try {
+        var v = localStorage.getItem('sameplace.places.highlightMatches');
+        if (v === 'false' || v === '0' || v === 'off') document.documentElement.dataset.highlightMatches = 'off';
+      } catch (e) {}
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet" />

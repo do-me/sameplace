@@ -130,13 +130,6 @@
         else if (key === 'c' || key === 'C') window.SameplaceUI?.recenterMap();
     }
 
-    window.addEventListener('message', function(event) {
-        if (event.origin !== window.location.origin) return;
-        if (event.data?.type === 'sameplace:keydown') {
-            handleReviewKey(event.data.key);
-        }
-    });
-
     document.addEventListener('keydown', function(event) {
         if (event.metaKey || event.ctrlKey || event.altKey) return;
         const ae = document.activeElement;

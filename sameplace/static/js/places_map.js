@@ -289,6 +289,24 @@
       attributionControl: { compact: true },
     });
 
+    let syncInteractiveControls = () => {};
+
+    function applyStyle(styleId, persist) {
+      const next = resolveStyle(styleId);
+      activeEntry = next;
+      if (persist && interactive) {
+        try {
+          localStorage.setItem(STORAGE_STYLE_KEY, next.id);
+        } catch {
+          // ignore
+        }
+        const styleParam = next.id === 'custom' ? next.style : next.id;
+        window.SameplaceState?.setParams({ style: styleParam });
+      }
+      map.setStyle(next.style);
+      syncInteractiveControls();
+    }
+
     let fallbackApplied = false;
     map.on('error', (e) => {
       // If the default OSM vector style fails to load due to transient network error, fall back cleanly to OpenFreeMap Liberty
@@ -367,7 +385,7 @@
     // Custom Record A and Record B markers synced with CSS custom properties
     const sameSpot = distM < 4;
     const recAColor = getCssColor('--sp-rec-a', '#4051CC');
-    const recBColor = getCssColor('--sp-rec-b', '#C05600');
+    const recBColor = getCssColor('--sp-rec-b', '#B54F00');
     const pinA = buildPinEl('A', recAColor);
     const pinB = buildPinEl('B', recBColor);
 
@@ -516,29 +534,17 @@
       const targetId = showingSat ? defaultThematicId : defaultSatelliteId;
       const targetEntry = BASEMAPS.find((b) => b.id === targetId);
       const targetName = targetEntry ? targetEntry.name : (showingSat ? 'Map' : 'Satellite');
-      const actionLabel = `Switch to ${targetName}`;
+      const visibleLabel = showingSat ? 'Map' : 'Satellite';
       thumbEl.style.backgroundImage = `url("${showingSat ? osmThumbUrl : satThumbUrl}")`;
-      thumbLabel.textContent = showingSat ? 'Map' : 'Satellite';
-      quickToggle.setAttribute('title', `${actionLabel} (S)`);
-      quickToggle.setAttribute('aria-label', actionLabel);
+      thumbLabel.textContent = visibleLabel;
+      quickToggle.setAttribute('title', `Switch to ${targetName} (S)`);
+      quickToggle.setAttribute('aria-label', `${visibleLabel}: switch to ${targetName}`);
     }
 
-    function applyStyle(styleId, persist) {
-      const next = resolveStyle(styleId);
-      activeEntry = next;
-      if (persist) {
-        try {
-          localStorage.setItem(STORAGE_STYLE_KEY, next.id);
-        } catch {
-          // ignore
-        }
-        const styleParam = next.id === 'custom' ? next.style : next.id;
-        window.SameplaceState?.setParams({ style: styleParam });
-      }
-      map.setStyle(next.style);
+    syncInteractiveControls = () => {
       renderLayerList();
       updateQuickToggle();
-    }
+    };
 
     function toggleSatellite() {
       if (activeEntry.kind === 'satellite') {
@@ -548,45 +554,16 @@
       }
     }
 
-    const thematicSelect = document.getElementById('sp-setting-thematic-basemap');
-    const satelliteSelect = document.getElementById('sp-setting-satellite-basemap');
-    populateBasemapSelect(thematicSelect, 'street', defaultThematicId);
-    populateBasemapSelect(satelliteSelect, 'satellite', defaultSatelliteId);
-
-    if (thematicSelect) {
-      thematicSelect.addEventListener('change', () => {
-        const nextId = thematicSelect.value;
-        if (!BASEMAPS.some((b) => b.id === nextId && b.kind === 'street')) return;
-        defaultThematicId = nextId;
-        try {
-          localStorage.setItem(STORAGE_DEFAULT_THEMATIC_KEY, nextId);
-        } catch {
-          // ignore
-        }
-        if (activeEntry.kind !== 'satellite') {
-          applyStyle(nextId, true);
-        } else {
-          updateQuickToggle();
-        }
-      });
-    }
-
-    if (satelliteSelect) {
-      satelliteSelect.addEventListener('change', () => {
-        const nextId = satelliteSelect.value;
-        if (!BASEMAPS.some((b) => b.id === nextId && b.kind === 'satellite')) return;
-        defaultSatelliteId = nextId;
-        try {
-          localStorage.setItem(STORAGE_DEFAULT_SATELLITE_KEY, nextId);
-        } catch {
-          // ignore
-        }
-        if (activeEntry.kind === 'satellite') {
-          applyStyle(nextId, true);
-        } else {
-          updateQuickToggle();
-        }
-      });
+    function setDefaultBasemap(kind, nextId) {
+      if (!BASEMAPS.some((b) => b.id === nextId && b.kind === kind)) return;
+      if (kind === 'street') defaultThematicId = nextId;
+      else if (kind === 'satellite') defaultSatelliteId = nextId;
+      else return;
+      if (activeEntry.kind === kind) {
+        applyStyle(nextId, true);
+      } else {
+        updateQuickToggle();
+      }
     }
 
     function closeLayersPanel() {
@@ -624,13 +601,13 @@
       closeLayersPanel();
     });
 
-    renderLayerList();
-    updateQuickToggle();
+    syncInteractiveControls();
 
     const api = {
       map,
       recenter: () => fitToPair(true),
       toggleSatellite,
+      setDefaultBasemap,
       resize: () => map.resize(),
       highlightPin(letter) {
         pinA.classList.toggle('is-emphasized', letter === 'A');
@@ -640,7 +617,42 @@
     return api;
   }
 
+  function initBasemapSettings(getController) {
+    const configs = [
+      {
+        selectId: 'sp-setting-thematic-basemap',
+        storageKey: STORAGE_DEFAULT_THEMATIC_KEY,
+        kind: 'street',
+        fallbackId: DEFAULT_THEMATIC_ID,
+      },
+      {
+        selectId: 'sp-setting-satellite-basemap',
+        storageKey: STORAGE_DEFAULT_SATELLITE_KEY,
+        kind: 'satellite',
+        fallbackId: DEFAULT_SATELLITE_ID,
+      },
+    ];
+
+    configs.forEach(({ selectId, storageKey, kind, fallbackId }) => {
+      const selectEl = document.getElementById(selectId);
+      if (!selectEl) return;
+      const selectedId = getValidDefaultId(storageKey, kind, fallbackId);
+      populateBasemapSelect(selectEl, kind, selectedId);
+      selectEl.addEventListener('change', () => {
+        const nextId = selectEl.value;
+        if (!BASEMAPS.some((b) => b.id === nextId && b.kind === kind)) return;
+        try {
+          localStorage.setItem(storageKey, nextId);
+        } catch {
+          // ignore
+        }
+        getController()?.setDefaultBasemap?.(kind, nextId);
+      });
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
+    initBasemapSettings(() => window.SameplaceMap);
     const el = document.getElementById('places-map');
     if (el) {
       window.SameplaceMap = initPlacesMap(el);

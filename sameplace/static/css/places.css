@@ -7,12 +7,8 @@
   --omf-navy: #2C2E7F;
   --omf-teal: #0EC1BD;
   --omf-blue: #4051CC;
-  --omf-aqua: #05A5AF;
-  --omf-cyan: #4EDAD8;
   --omf-green-teal: #00A790;
-  --omf-lime: #96C93D;
   --omf-dark: #001A39;
-  --omf-white: #FFFFFF;
 
   /* Crisp neutral tool surfaces */
   --sp-canvas: #F6F7FA;
@@ -31,7 +27,7 @@
   /* Record identity */
   --sp-rec-a: #4051CC;
   --sp-rec-a-tint: #F3F5FD;
-  --sp-rec-b: #C05600;
+  --sp-rec-b: #B54F00;
   --sp-rec-b-tint: #FDF4EB;
 
   /* Subtle green shading for matching attribute values (clear, low-bias) */
@@ -524,7 +520,6 @@ body.sp-workspace-body {
   border: 1px solid var(--sp-border);
   border-radius: var(--sp-radius);
   background: var(--sp-surface);
-  scrollbar-gutter: stable;
 }
 
 .sp-comp-table {
@@ -617,20 +612,12 @@ body.sp-workspace-body {
 }
 
 /* Subtle green shading for matching cells (clear without introducing bias) */
-.sp-comp-table td.is-same {
+:root:not([data-highlight-matches="off"]) .sp-comp-table td.is-same {
   background-color: var(--sp-same-bg);
 }
 
-.sp-comp-table th.col-same {
+:root:not([data-highlight-matches="off"]) .sp-comp-table th.col-same {
   color: #166534;
-}
-
-.sp-workspace[data-highlight-matches="off"] .sp-comp-table td.is-same {
-  background-color: transparent;
-}
-
-.sp-workspace[data-highlight-matches="off"] .sp-comp-table th.col-same {
-  color: var(--sp-ink-muted);
 }
 
 .sp-comp-table td.is-missing { color: var(--sp-ink-faint); }
@@ -1349,7 +1336,7 @@ body.sp-workspace-body {
 }
 
 /* ==========================================================================
-   Native Top-Layer Overlay: Stats Popover (modern-web-guidance)
+   Native Top-Layer Overlays: Stats & Settings Popovers (modern-web-guidance)
    ========================================================================== */
 
 @supports not selector(:popover-open) {
@@ -1365,6 +1352,7 @@ body.sp-workspace-body {
   box-shadow: var(--sp-shadow-md);
   inline-size: 17.5rem;
   max-inline-size: 92dvw;
+  z-index: 70;
   opacity: 0;
   transition-property: opacity, transform, display, overlay;
   transition-duration: 0.15s;
@@ -1393,28 +1381,20 @@ body.sp-workspace-body {
 }
 
 @supports (position-area: block-end) {
-  [popover].sp-stats-popover {
-    position-anchor: --sp-stats-trigger;
+  [popover].sp-popover {
     inset: auto;
     margin: 0;
     margin-block-start: 0.35rem;
     position-area: block-end span-inline-start;
-    position-try-fallbacks: flip-block, flip-inline;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   }
 
-  [popover].sp-settings-popover {
-    position-anchor: --sp-settings-trigger;
-    inset: auto;
-    margin: 0;
-    margin-block-start: 0.35rem;
-    position-area: block-end span-inline-start;
-    position-try-fallbacks: flip-block, flip-inline;
-  }
+  [popover].sp-stats-popover { position-anchor: --sp-stats-trigger; }
+  [popover].sp-settings-popover { position-anchor: --sp-settings-trigger; }
 }
 
 @supports not (position-area: block-end) {
-  [popover].sp-stats-popover,
-  [popover].sp-settings-popover {
+  [popover].sp-popover {
     position: fixed;
     inset: 3.4rem 0.9rem auto auto;
     margin: 0;
@@ -1439,11 +1419,6 @@ body.sp-workspace-body {
 
 .sp-settings-head h2 {
   font-size: 0.85rem;
-}
-
-.sp-setting-row {
-  display: flex;
-  flex-direction: column;
 }
 
 .sp-setting-toggle {
