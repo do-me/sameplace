@@ -65,6 +65,17 @@
       <a href="{{ url_for('labeling.download_results') }}" class="sp-tool-btn" title="Download labeled-pairs.csv">
         Export<span class="sp-hide-compact"> CSV</span>
       </a>
+
+      <button type="button"
+              class="sp-tool-btn sp-tool-btn-icon sp-settings-trigger"
+              popovertarget="places-settings-popover"
+              aria-label="Settings"
+              title="Settings">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
     </div>
   </header>
 
@@ -117,6 +128,38 @@
     {% else %}
     <p class="sp-stats-sub">No labels recorded yet in this dataset.</p>
     {% endif %}
+  </div>
+</div>
+
+<div id="places-settings-popover" class="sp-popover sp-settings-popover" popover>
+  <div class="sp-settings-inner">
+    <div class="sp-settings-head">
+      <h2>Settings</h2>
+    </div>
+
+    <div class="sp-setting-row">
+      <label class="sp-setting-toggle" for="sp-setting-highlight-matches">
+        <span class="sp-setting-toggle-text">
+          <span class="sp-setting-label">Highlight matching fields</span>
+          <span class="sp-setting-help">Shade cells green when Record A and B match</span>
+        </span>
+        <input type="checkbox"
+               id="sp-setting-highlight-matches"
+               class="sp-switch-input"
+               switch
+               checked />
+      </label>
+    </div>
+
+    <div class="sp-setting-field">
+      <label class="sp-setting-label" for="sp-setting-thematic-basemap">Default thematic basemap</label>
+      <select id="sp-setting-thematic-basemap" class="sp-select sp-setting-select"></select>
+    </div>
+
+    <div class="sp-setting-field">
+      <label class="sp-setting-label" for="sp-setting-satellite-basemap">Default satellite basemap</label>
+      <select id="sp-setting-satellite-basemap" class="sp-select sp-setting-select"></select>
+    </div>
   </div>
 </div>
 

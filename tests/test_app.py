@@ -240,19 +240,33 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'id="places-map"',
         'data-layout-mode="horizontal"',
         'data-layout-mode="vertical"',
-        'class="sp-cell-name-inner"',
-        'class="sp-name-actions"',
+        '<th scope="col">Record</th>',
+        'class="sp-rec-cell-inner"',
+        'class="sp-vhead-inner"',
+        'class="sp-rec-actions"',
+        '<span class="sp-vhead-label">Record A</span>',
+        '<span class="sp-vhead-label">Record B</span>',
         'id="rec-a-name"',
         'id="rec-b-name"',
         'id="rec-a-name-v"',
         'id="rec-b-name-v"',
         'aria-label="Open Record A in Google Maps"',
         'aria-label="Open Street View at Record B"',
+        'popovertarget="places-settings-popover"',
+        'id="places-settings-popover"',
+        'id="sp-setting-highlight-matches"',
+        "Shade cells green when Record A and B match",
+        'id="sp-setting-thematic-basemap"',
+        'id="sp-setting-satellite-basemap"',
     ):
         assert expected in page
 
-    # Both horizontal and vertical tables embed lookup icons inside the Name cell
-    assert page.count('class="sp-name-actions"') == 4
+    # Both horizontal and vertical tables embed lookup icons inside the Record cell, not Name
+    assert page.count('class="sp-rec-actions"') == 4
+    assert "sp-name-actions" not in page
+    assert "sp-cell-name-inner" not in page
+    assert "Record A (meta)" not in page
+    assert "Record B (meta)" not in page
     assert "sp-rec-tools-group" not in page
     assert "places-guide-dialog" not in page
     assert "places-shortcuts-dialog" not in page

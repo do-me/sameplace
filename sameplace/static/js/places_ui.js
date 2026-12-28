@@ -11,6 +11,7 @@
   const STORAGE_LAYOUT_KEY = 'sameplace.places.layoutMode';
   const STORAGE_SPLIT_H_KEY = 'sameplace.places.splitHorizontalPct';
   const STORAGE_SPLIT_V_KEY = 'sameplace.places.splitVerticalPct';
+  const STORAGE_HIGHLIGHT_KEY = 'sameplace.places.highlightMatches';
   const URL_STATE_KEYS = ['view', 'style', 'split'];
   const DEFAULT_GUIDE_URL = 'https://docs.overturemaps.org/guides/places/labeling-guide/';
 
@@ -79,6 +80,21 @@
     }
   }
 
+  function positionCopyTip(button, tip) {
+    const btnRect = button.getBoundingClientRect();
+    const tipRect = tip.getBoundingClientRect();
+    const gap = 6;
+    const topAbove = btnRect.top - tipRect.height - gap;
+    const top =
+      topAbove >= 8
+        ? topAbove
+        : Math.min(window.innerHeight - tipRect.height - 8, btnRect.bottom + gap);
+    const centeredLeft = btnRect.left + (btnRect.width - tipRect.width) / 2;
+    const left = Math.max(8, Math.min(window.innerWidth - tipRect.width - 8, centeredLeft));
+    tip.style.top = `${Math.round(top)}px`;
+    tip.style.left = `${Math.round(left)}px`;
+  }
+
   function reportCopy(button, ok) {
     const tip = button.nextElementSibling;
     clearTimeout(copyTimers.get(button));
@@ -91,7 +107,9 @@
     void button.offsetWidth;
     button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
     requestAnimationFrame(() => {
-      if (tip) tip.textContent = message;
+      if (!tip) return;
+      tip.textContent = message;
+      positionCopyTip(button, tip);
     });
     copyTimers.set(
       button,
@@ -147,21 +165,92 @@
     }
   }
 
+  function getOpenPopover() {
+    if (Object.hasOwn(HTMLElement.prototype, 'popover')) {
+      return document.querySelector('[popover].sp-popover:popover-open');
+    }
+    return document.querySelector('[popover].sp-popover.\\:popover-open');
+  }
+
+  function closeOpenPopover() {
+    const open = getOpenPopover();
+    if (!open) return false;
+    if (typeof open.hidePopover === 'function') {
+      open.hidePopover();
+    } else {
+      open.classList.remove(':popover-open');
+    }
+    return true;
+  }
+
   function initPopoverFallback() {
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && getOpenPopover()) {
+        closeOpenPopover();
+      }
+    });
+
     if (Object.hasOwn(HTMLElement.prototype, 'popover')) return;
+    const pairs = [];
     document.querySelectorAll('[popovertarget]').forEach((trigger) => {
       const target = document.getElementById(trigger.getAttribute('popovertarget'));
       if (!target) return;
+      pairs.push({ trigger, target });
       trigger.addEventListener('click', (e) => {
         e.stopPropagation();
-        target.classList.toggle(':popover-open');
-      });
-      document.addEventListener('click', (e) => {
-        if (!target.contains(e.target) && e.target !== trigger) {
-          target.classList.remove(':popover-open');
-        }
+        const willOpen = !target.classList.contains(':popover-open');
+        pairs.forEach((p) => {
+          if (p.target !== target) p.target.classList.remove(':popover-open');
+        });
+        target.classList.toggle(':popover-open', willOpen);
       });
     });
+    if (pairs.length) {
+      document.addEventListener('click', (e) => {
+        pairs.forEach(({ trigger, target }) => {
+          if (!target.contains(e.target) && !trigger.contains(e.target)) {
+            target.classList.remove(':popover-open');
+          }
+        });
+      });
+    }
+  }
+
+  function initHighlightMatches() {
+    const workspace = document.getElementById('sp-workspace');
+    const toggle = document.getElementById('sp-setting-highlight-matches');
+    if (toggle && !('switch' in HTMLInputElement.prototype)) {
+      toggle.setAttribute('role', 'switch');
+      toggle.classList.add('is-switch-fallback');
+    }
+
+    let enabled = true;
+    try {
+      const raw = localStorage.getItem(STORAGE_HIGHLIGHT_KEY);
+      if (raw === 'false' || raw === '0' || raw === 'off') enabled = false;
+    } catch {
+      // ignore
+    }
+
+    function apply(nextEnabled, persist) {
+      if (workspace) {
+        if (nextEnabled) delete workspace.dataset.highlightMatches;
+        else workspace.dataset.highlightMatches = 'off';
+      }
+      if (toggle) toggle.checked = nextEnabled;
+      if (persist) {
+        try {
+          localStorage.setItem(STORAGE_HIGHLIGHT_KEY, String(nextEnabled));
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    apply(enabled, false);
+    if (toggle) {
+      toggle.addEventListener('change', () => apply(toggle.checked, true));
+    }
   }
 
   function initKappaColors() {
@@ -217,11 +306,7 @@
       }
       const isDefaultSplit = Math.abs(splitVal - defaultSplit(clean)) < 0.5;
       SameplaceState.setParams({ view: clean, split: isDefaultSplit ? null : Math.round(splitVal) });
-      window.SameplaceUI?.syncNameActions?.();
-      requestAnimationFrame(() => {
-        window.SameplaceMap?.resize();
-        window.SameplaceUI?.syncNameActions?.();
-      });
+      requestAnimationFrame(() => window.SameplaceMap?.resize());
     }
 
     const urlView = SameplaceState.getParam('view');
@@ -262,7 +347,6 @@
         const clamped = Math.max(20, Math.min(82, ratio));
         workspace.style.setProperty('--sp-split-size', `${clamped.toFixed(1)}%`);
         window.SameplaceMap?.resize();
-        window.SameplaceUI?.syncNameActions?.();
       });
 
       function stopDrag(e) {
@@ -299,71 +383,8 @@
         }
         SameplaceState.setParams({ split: null });
         window.SameplaceMap?.resize();
-        window.SameplaceUI?.syncNameActions?.();
       });
     }
-  }
-
-  /* ---------- Symmetrical Name-Cell Action Placement ---------- */
-  // Keep lookup icons below the name by default so the Name column never claims extra
-  // horizontal space; move them to the right only when BOTH A and B have plenty of spare width.
-  const MIN_INLINE_ACTION_GAP = 28;
-  let syncNameActionsImpl = () => {};
-
-  function measureSingleLineWidth(el) {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0 && r.height > 0);
-    if (!rects.length) return 0;
-    const firstTop = rects[0].top;
-    const lineThreshold = Math.max(4, rects[0].height * 0.5);
-    if (rects.some((r) => Math.abs(r.top - firstTop) > lineThreshold)) {
-      return Infinity;
-    }
-    const minLeft = Math.min(...rects.map((r) => r.left));
-    const maxRight = Math.max(...rects.map((r) => r.right));
-    return maxRight - minLeft;
-  }
-
-  function initNameCellActions() {
-    const tables = Array.from(document.querySelectorAll('.sp-comp-table'));
-    if (!tables.length) return;
-
-    function syncTable(table) {
-      if (!table.isConnected || table.getBoundingClientRect().width === 0) return;
-      const cells = Array.from(table.querySelectorAll('td.sp-cell-name'));
-      if (!cells.length) return;
-
-      const allFitInline = cells.every((td) => {
-        const nameEl = td.querySelector('.sp-name-text');
-        const actionsEl = td.querySelector('.sp-name-actions');
-        if (!nameEl || !actionsEl) return false;
-
-        const cs = getComputedStyle(td);
-        const availW = td.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-        const nameW = measureSingleLineWidth(nameEl);
-        const actionsW = actionsEl.getBoundingClientRect().width;
-        return Number.isFinite(nameW) && availW >= nameW + actionsW + MIN_INLINE_ACTION_GAP;
-      });
-
-      const isInline = table.dataset.nameActions === 'inline';
-      if (allFitInline && !isInline) {
-        table.dataset.nameActions = 'inline';
-      } else if (!allFitInline && isInline) {
-        delete table.dataset.nameActions;
-      }
-    }
-
-    syncNameActionsImpl = () => tables.forEach(syncTable);
-
-    if ('ResizeObserver' in window) {
-      const ro = new ResizeObserver(syncNameActionsImpl);
-      document.querySelectorAll('.sp-table-scroll').forEach((wrap) => ro.observe(wrap));
-      tables.forEach((table) => ro.observe(table));
-    }
-    window.addEventListener('resize', syncNameActionsImpl);
-    document.fonts?.ready?.then(syncNameActionsImpl);
-    syncNameActionsImpl();
   }
 
   function initPinHoverSync() {
@@ -375,6 +396,9 @@
   }
 
   window.SameplaceUI = {
+    hasOpenPopover() {
+      return Boolean(getOpenPopover());
+    },
     openGuide() {
       const link = document.querySelector('[data-guide-link]');
       window.open(link?.href || DEFAULT_GUIDE_URL, '_blank', 'noopener,noreferrer');
@@ -386,15 +410,15 @@
       window.SameplaceMap?.recenter();
     },
     openMapsFor(recordIndex) {
-      const link = document.querySelector(`[data-gmaps-record="${recordIndex}"]`);
+      const layout = document.getElementById('sp-workspace')?.dataset.layout === 'vertical' ? 'vertical' : 'horizontal';
+      const link =
+        document.querySelector(`.sp-view-${layout} [data-gmaps-record="${recordIndex}"]`) ||
+        document.querySelector(`[data-gmaps-record="${recordIndex}"]`);
       if (link?.href) window.open(link.href, '_blank', 'noopener,noreferrer');
     },
     focusNotes() {
       const notes = document.getElementById('label-notes');
       if (notes) notes.focus();
-    },
-    syncNameActions() {
-      syncNameActionsImpl();
     },
   };
 
@@ -402,7 +426,7 @@
     initCopyButtons();
     initPopoverFallback();
     initKappaColors();
-    initNameCellActions();
+    initHighlightMatches();
     initWorkspaceLayout();
     initPinHoverSync();
 

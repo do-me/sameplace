@@ -57,8 +57,8 @@ def create_places_pair_tutorial_html(filepath: str) -> None:
         m,
         loc_b,
         "B",
-        "#0d9488",
-        _place_tooltip({"name": "Café del Sol", "taxonomy": "cafe", "provider": "osm"}, badge="B", color="#0d9488"),
+        "#C05600",
+        _place_tooltip({"name": "Café del Sol", "taxonomy": "cafe", "provider": "osm"}, badge="B", color="#C05600"),
     )
     _add_places_map_chrome(m, bounds=[list(loc_a), list(loc_b)], interactive=False)
 
@@ -154,8 +154,8 @@ def create_places_pair_html(state: State, key: tuple, filepath: Path) -> None:
         m,
         pt_b,
         "B",
-        "#0d9488",
-        _place_tooltip(attr_new, badge="B", color="#0d9488"),
+        "#C05600",
+        _place_tooltip(attr_new, badge="B", color="#C05600"),
         anchor_offset=(12, 0) if same_spot else (0, 0),
     )
     _disable_leaflet_click_outline(m)

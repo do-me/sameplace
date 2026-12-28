@@ -236,6 +236,8 @@
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae?.isContentEditable) return;
 
         {% if places %}
+        if (window.SameplaceUI?.hasOpenPopover()) return;
+
         const handled = [
             'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
             'Enter', 'Escape', 'Backspace', '1', '2',

@@ -142,6 +142,7 @@
         const ae = document.activeElement;
         const tag = ae?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae?.isContentEditable) return;
+        if (window.SameplaceUI?.hasOpenPopover()) return;
 
         const handled = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'r', 'R', '1', '2', 'g', 'G', 's', 'S', 'c', 'C'];
         if (!handled.includes(event.key)) return;

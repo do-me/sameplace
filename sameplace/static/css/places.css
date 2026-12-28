@@ -31,8 +31,8 @@
   /* Record identity */
   --sp-rec-a: #4051CC;
   --sp-rec-a-tint: #F3F5FD;
-  --sp-rec-b: #00A790;
-  --sp-rec-b-tint: #EFFAF8;
+  --sp-rec-b: #C05600;
+  --sp-rec-b-tint: #FDF4EB;
 
   /* Subtle green shading for matching attribute values (clear, low-bias) */
   --sp-same-bg: #EBF7EE;
@@ -294,6 +294,16 @@ body.sp-workspace-body {
 .sp-stats-trigger {
   anchor-name: --sp-stats-trigger;
   font-variant-numeric: tabular-nums;
+}
+
+.sp-tool-btn-icon {
+  min-inline-size: 1.9rem;
+  padding-inline: 0.42rem;
+  justify-content: center;
+}
+
+.sp-settings-trigger {
+  anchor-name: --sp-settings-trigger;
 }
 
 /* ---------- Workspace Split Container (Horizontal vs. Vertical) ---------- */
@@ -572,13 +582,38 @@ body.sp-workspace-body {
 .sp-row-a th {
   border-inline-start: 3px solid var(--sp-rec-a);
   background: var(--sp-rec-a-tint);
-  padding: 0.46rem 0.45rem;
+  padding: 0.46rem 0.5rem;
 }
 
 .sp-row-b th {
   border-inline-start: 3px solid var(--sp-rec-b);
   background: var(--sp-rec-b-tint);
-  padding: 0.46rem 0.45rem;
+  padding: 0.46rem 0.5rem;
+}
+
+.sp-rec-cell {
+  white-space: nowrap;
+}
+
+.sp-rec-cell-inner,
+.sp-vhead-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.24rem;
+}
+
+.sp-rec-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
+  gap: 0.08rem;
+  margin-inline-start: -4px;
+  font-family: var(--sp-font-data);
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 /* Subtle green shading for matching cells (clear without introducing bias) */
@@ -588,6 +623,14 @@ body.sp-workspace-body {
 
 .sp-comp-table th.col-same {
   color: #166534;
+}
+
+.sp-workspace[data-highlight-matches="off"] .sp-comp-table td.is-same {
+  background-color: transparent;
+}
+
+.sp-workspace[data-highlight-matches="off"] .sp-comp-table th.col-same {
+  color: var(--sp-ink-muted);
 }
 
 .sp-comp-table td.is-missing { color: var(--sp-ink-faint); }
@@ -611,50 +654,12 @@ body.sp-workspace-body {
 .sp-cell-name {
   font-weight: 700;
   color: var(--sp-ink);
-  min-inline-size: 9.5rem;
-}
-
-.sp-view-horizontal .sp-cell-name {
-  max-inline-size: 22rem;
-}
-
-.sp-cell-name-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.2rem;
-  /* Reserve the icon-group width so toggling inline mode never alters column widths */
   min-inline-size: 8.5rem;
-}
-
-.sp-name-text {
-  min-inline-size: 0;
-  max-inline-size: 100%;
   overflow-wrap: anywhere;
 }
 
-.sp-name-actions {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  flex: 0 0 auto;
-  gap: 0.1rem;
-  margin-inline-start: -4px;
-  font-weight: 400;
-}
-
-/* Switch both A & B to inline icons only when both cells have plenty of spare width */
-.sp-comp-table[data-name-actions="inline"] .sp-cell-name-inner {
-  position: relative;
-  justify-content: center;
-}
-
-.sp-comp-table[data-name-actions="inline"] .sp-name-actions {
-  position: absolute;
-  inset-inline-end: 0;
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  margin-inline-start: 0;
+.sp-view-horizontal .sp-cell-name {
+  max-inline-size: 18rem;
 }
 
 .sp-cell-address {
@@ -708,12 +713,18 @@ body.sp-workspace-body {
 
 .sp-vtable th.sp-vhead-a {
   border-block-start: 3px solid var(--sp-rec-a);
+  background: var(--sp-rec-a-tint);
   color: var(--sp-rec-a);
 }
 
 .sp-vtable th.sp-vhead-b {
   border-block-start: 3px solid var(--sp-rec-b);
+  background: var(--sp-rec-b-tint);
   color: var(--sp-rec-b);
+}
+
+.sp-vhead-label {
+  line-height: 1.2;
 }
 
 .sp-vtable tbody th {
@@ -762,14 +773,6 @@ body.sp-workspace-body {
 }
 
 @media (pointer: coarse) {
-  .sp-cell-name-inner {
-    min-inline-size: 10.75rem;
-  }
-
-  .sp-comp-table[data-name-actions="inline"] .sp-cell-name-inner {
-    min-block-size: 32px;
-  }
-
   .sp-icon-link,
   .copy-button {
     min-inline-size: 32px;
@@ -784,20 +787,24 @@ body.sp-workspace-body {
 .copy-button[data-failed] { color: var(--sp-no-match); }
 
 .copy-tip {
-  position: absolute;
-  inset-block-end: calc(100% + 4px);
-  inset-inline-end: 0;
-  padding: 0.14rem 0.42rem;
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  padding: 0.16rem 0.46rem;
   border-radius: 3px;
   background: var(--omf-dark);
   color: #ffffff;
+  font-family: var(--sp-font-data);
   font-size: 0.7rem;
   font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: normal;
+  text-transform: none;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.14s ease;
-  z-index: 10;
+  z-index: 80;
 }
 
 .copy-button:is([data-copied], [data-failed]) + .copy-tip { opacity: 1; }
@@ -1394,13 +1401,136 @@ body.sp-workspace-body {
     position-area: block-end span-inline-start;
     position-try-fallbacks: flip-block, flip-inline;
   }
+
+  [popover].sp-settings-popover {
+    position-anchor: --sp-settings-trigger;
+    inset: auto;
+    margin: 0;
+    margin-block-start: 0.35rem;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
 }
 
 @supports not (position-area: block-end) {
-  [popover].sp-stats-popover {
+  [popover].sp-stats-popover,
+  [popover].sp-settings-popover {
     position: fixed;
     inset: 3.4rem 0.9rem auto auto;
     margin: 0;
+  }
+}
+
+[popover].sp-settings-popover {
+  inline-size: 19rem;
+}
+
+.sp-settings-inner {
+  padding: 0.85rem 0.95rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.sp-settings-head {
+  padding-block-end: 0.45rem;
+  border-block-end: 1px solid var(--sp-border);
+}
+
+.sp-settings-head h2 {
+  font-size: 0.85rem;
+}
+
+.sp-setting-row {
+  display: flex;
+  flex-direction: column;
+}
+
+.sp-setting-toggle {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  cursor: pointer;
+}
+
+.sp-setting-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+  min-inline-size: 0;
+}
+
+.sp-setting-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--sp-ink);
+  line-height: 1.3;
+}
+
+.sp-setting-help {
+  font-size: 0.72rem;
+  color: var(--sp-ink-muted);
+  line-height: 1.35;
+}
+
+.sp-setting-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.sp-setting-select {
+  min-block-size: 2rem;
+  padding: 0.28rem 0.55rem;
+  font-size: 0.8rem;
+}
+
+/* Native HTML <input type="checkbox" switch> + accessible CSS fallback (modern-web-guidance: switch) */
+.sp-switch-input {
+  accent-color: var(--omf-blue);
+  margin: 0.12rem 0 0;
+  flex: none;
+  cursor: pointer;
+}
+
+.sp-switch-input.is-switch-fallback {
+  appearance: none;
+  position: relative;
+  inline-size: 2.25rem;
+  block-size: 1.25rem;
+  border-radius: 999px;
+  border: 1px solid #64748B;
+  background: #CBD5E1;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sp-switch-input.is-switch-fallback::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 26 57 / 0.25);
+  transition: transform 0.15s ease;
+}
+
+.sp-switch-input.is-switch-fallback:checked {
+  background: var(--omf-blue);
+  border-color: var(--omf-blue);
+}
+
+.sp-switch-input.is-switch-fallback:checked::after {
+  transform: translateX(1rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-switch-input.is-switch-fallback,
+  .sp-switch-input.is-switch-fallback::after {
+    transition: none;
   }
 }
 

@@ -10,8 +10,11 @@
   'use strict';
 
   const STORAGE_STYLE_KEY = 'sameplace.places.mapStyle';
-  const STORAGE_LAST_STREET_KEY = 'sameplace.places.lastStreetStyle';
+  const STORAGE_DEFAULT_THEMATIC_KEY = 'sameplace.places.defaultThematicStyle';
+  const STORAGE_DEFAULT_SATELLITE_KEY = 'sameplace.places.defaultSatelliteStyle';
   const STORAGE_CUSTOM_URL_KEY = 'sameplace.places.customStyleUrl';
+  const DEFAULT_THEMATIC_ID = 'osm-vector';
+  const DEFAULT_SATELLITE_ID = 'esri-hybrid';
 
   const ESRI_SATELLITE_STYLE = {
     version: 8,
@@ -164,6 +167,40 @@
       .replace(/"/g, '&quot;');
   }
 
+  function getCssColor(varName, fallback) {
+    try {
+      const value = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+      if (value) return value;
+    } catch {
+      // ignore
+    }
+    return fallback;
+  }
+
+  function getValidDefaultId(storageKey, kind, fallbackId) {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw && BASEMAPS.some((b) => b.id === raw && b.kind === kind)) {
+        return raw;
+      }
+    } catch {
+      // ignore
+    }
+    return fallbackId;
+  }
+
+  function populateBasemapSelect(selectEl, kind, selectedId) {
+    if (!selectEl) return;
+    selectEl.innerHTML = '';
+    BASEMAPS.filter((b) => b.kind === kind).forEach((b) => {
+      const opt = document.createElement('option');
+      opt.value = b.id;
+      opt.textContent = b.name;
+      opt.selected = b.id === selectedId;
+      selectEl.appendChild(opt);
+    });
+  }
+
   function buildPinEl(letter, color) {
     const el = document.createElement('div');
     el.className = `sp-ml-pin sp-ml-pin-${letter.toLowerCase()}`;
@@ -208,6 +245,8 @@
     const distM = Number(cfg.distance_m || 0);
 
     const urlStyle = interactive ? new URLSearchParams(window.location.search).get('style') : null;
+    let defaultThematicId = getValidDefaultId(STORAGE_DEFAULT_THEMATIC_KEY, 'street', DEFAULT_THEMATIC_ID);
+    let defaultSatelliteId = getValidDefaultId(STORAGE_DEFAULT_SATELLITE_KEY, 'satellite', DEFAULT_SATELLITE_ID);
     let savedId = null;
     let customUrl = '';
     try {
@@ -225,20 +264,16 @@
       if (id === 'custom' && customUrl) {
         return { id: 'custom', name: 'Custom Style', kind: 'street', style: customUrl };
       }
-      return BASEMAPS.find((b) => b.id === id) || BASEMAPS[0];
+      return (
+        BASEMAPS.find((b) => b.id === id) ||
+        BASEMAPS.find((b) => b.id === defaultThematicId) ||
+        BASEMAPS[0]
+      );
     }
 
-    let activeEntry = interactive ? resolveStyle(urlStyle || savedId || 'osm-vector') : BASEMAPS[0];
-    let lastStreetId = 'osm-vector';
-    try {
-      const storedStreet = localStorage.getItem(STORAGE_LAST_STREET_KEY);
-      if (storedStreet) lastStreetId = storedStreet;
-    } catch {
-      // ignore
-    }
-    if (activeEntry.kind === 'street' && activeEntry.id !== 'custom') {
-      lastStreetId = activeEntry.id;
-    }
+    let activeEntry = interactive
+      ? resolveStyle(urlStyle || savedId || defaultThematicId)
+      : resolveStyle(defaultThematicId);
     if (interactive) {
       const styleParam = activeEntry.id === 'custom' ? activeEntry.style : activeEntry.id;
       window.SameplaceState?.setParams({ style: styleParam });
@@ -329,24 +364,26 @@
         .addTo(map);
     }
 
-    // Custom Overture-branded Record A (#4051CC) and Record B (#00A790) markers
+    // Custom Record A and Record B markers synced with CSS custom properties
     const sameSpot = distM < 4;
-    const pinA = buildPinEl('A', '#4051CC');
-    const pinB = buildPinEl('B', '#00A790');
+    const recAColor = getCssColor('--sp-rec-a', '#4051CC');
+    const recBColor = getCssColor('--sp-rec-b', '#C05600');
+    const pinA = buildPinEl('A', recAColor);
+    const pinB = buildPinEl('B', recBColor);
 
     const popupA = new window.maplibregl.Popup({
       closeButton: false,
       closeOnClick: false,
       offset: 38,
       className: 'sp-ml-popup',
-    }).setHTML(buildPopupHtml('A', '#4051CC', cfg.a));
+    }).setHTML(buildPopupHtml('A', recAColor, cfg.a));
 
     const popupB = new window.maplibregl.Popup({
       closeButton: false,
       closeOnClick: false,
       offset: 38,
       className: 'sp-ml-popup',
-    }).setHTML(buildPopupHtml('B', '#00A790', cfg.b));
+    }).setHTML(buildPopupHtml('B', recBColor, cfg.b));
 
     const markerA = new window.maplibregl.Marker({
       element: pinA,
@@ -476,27 +513,19 @@
 
     function updateQuickToggle() {
       const showingSat = activeEntry.kind === 'satellite';
+      const targetId = showingSat ? defaultThematicId : defaultSatelliteId;
+      const targetEntry = BASEMAPS.find((b) => b.id === targetId);
+      const targetName = targetEntry ? targetEntry.name : (showingSat ? 'Map' : 'Satellite');
+      const actionLabel = `Switch to ${targetName}`;
       thumbEl.style.backgroundImage = `url("${showingSat ? osmThumbUrl : satThumbUrl}")`;
       thumbLabel.textContent = showingSat ? 'Map' : 'Satellite';
-      quickToggle.setAttribute(
-        'aria-label',
-        showingSat ? 'Switch to street vector map' : 'Switch to satellite imagery'
-      );
+      quickToggle.setAttribute('title', `${actionLabel} (S)`);
+      quickToggle.setAttribute('aria-label', actionLabel);
     }
 
     function applyStyle(styleId, persist) {
       const next = resolveStyle(styleId);
       activeEntry = next;
-      if (next.kind === 'street' && next.id !== 'custom') {
-        lastStreetId = next.id;
-        if (persist) {
-          try {
-            localStorage.setItem(STORAGE_LAST_STREET_KEY, lastStreetId);
-          } catch {
-            // ignore
-          }
-        }
-      }
       if (persist) {
         try {
           localStorage.setItem(STORAGE_STYLE_KEY, next.id);
@@ -513,10 +542,51 @@
 
     function toggleSatellite() {
       if (activeEntry.kind === 'satellite') {
-        applyStyle(lastStreetId || 'osm-vector', true);
+        applyStyle(defaultThematicId, true);
       } else {
-        applyStyle('esri-hybrid', true);
+        applyStyle(defaultSatelliteId, true);
       }
+    }
+
+    const thematicSelect = document.getElementById('sp-setting-thematic-basemap');
+    const satelliteSelect = document.getElementById('sp-setting-satellite-basemap');
+    populateBasemapSelect(thematicSelect, 'street', defaultThematicId);
+    populateBasemapSelect(satelliteSelect, 'satellite', defaultSatelliteId);
+
+    if (thematicSelect) {
+      thematicSelect.addEventListener('change', () => {
+        const nextId = thematicSelect.value;
+        if (!BASEMAPS.some((b) => b.id === nextId && b.kind === 'street')) return;
+        defaultThematicId = nextId;
+        try {
+          localStorage.setItem(STORAGE_DEFAULT_THEMATIC_KEY, nextId);
+        } catch {
+          // ignore
+        }
+        if (activeEntry.kind !== 'satellite') {
+          applyStyle(nextId, true);
+        } else {
+          updateQuickToggle();
+        }
+      });
+    }
+
+    if (satelliteSelect) {
+      satelliteSelect.addEventListener('change', () => {
+        const nextId = satelliteSelect.value;
+        if (!BASEMAPS.some((b) => b.id === nextId && b.kind === 'satellite')) return;
+        defaultSatelliteId = nextId;
+        try {
+          localStorage.setItem(STORAGE_DEFAULT_SATELLITE_KEY, nextId);
+        } catch {
+          // ignore
+        }
+        if (activeEntry.kind === 'satellite') {
+          applyStyle(nextId, true);
+        } else {
+          updateQuickToggle();
+        }
+      });
     }
 
     function closeLayersPanel() {
