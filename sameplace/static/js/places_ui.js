@@ -664,21 +664,21 @@
     {
       group: 'Maps',
       items: [
-        { label: 'Google Maps', icon: 'pin', url: 'https://www.google.com/maps/search/?api=1&query={query}' },
+        { label: 'Google Maps', icon: 'pin', url: 'https://www.google.com/maps/search/?api=1&query={name} {address}' },
         { label: 'OpenStreetMap', icon: 'map', url: 'https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=18/{lat}/{lon}' },
-        { label: 'Apple Maps', icon: 'pin', url: 'https://maps.apple.com/?ll={lat},{lon}&q={query}' },
-        { label: 'Bing Maps', icon: 'pin', url: 'https://www.bing.com/maps?cp={lat}~{lon}&lvl=18&q={query}' },
+        { label: 'Apple Maps', icon: 'pin', url: 'https://maps.apple.com/?ll={lat},{lon}&q={name} {address}' },
+        { label: 'Bing Maps', icon: 'pin', url: 'https://www.bing.com/maps?cp={lat}~{lon}&lvl=18&q={name} {address}' },
       ],
     },
     {
       group: 'Web search',
       items: [
-        { label: 'Google Search', icon: 'search', url: 'https://www.google.com/search?q={web_query}' },
-        { label: 'DuckDuckGo', icon: 'search', url: 'https://duckduckgo.com/?q={web_query}' },
-        { label: 'Bing Search', icon: 'search', url: 'https://www.bing.com/search?q={web_query}' },
-        { label: 'Brave Search', icon: 'search', url: 'https://search.brave.com/search?q={web_query}' },
-        { label: 'Startpage', icon: 'search', url: 'https://www.startpage.com/do/search?q={web_query}' },
-        { label: 'Qwant', icon: 'search', url: 'https://www.qwant.com/?q={web_query}' },
+        { label: 'Google Search', icon: 'search', url: 'https://www.google.com/search?q={name} {address}' },
+        { label: 'DuckDuckGo', icon: 'search', url: 'https://duckduckgo.com/?q={name} {address}' },
+        { label: 'Bing Search', icon: 'search', url: 'https://www.bing.com/search?q={name} {address}' },
+        { label: 'Brave Search', icon: 'search', url: 'https://search.brave.com/search?q={name} {address}' },
+        { label: 'Startpage', icon: 'search', url: 'https://www.startpage.com/do/search?q={name} {address}' },
+        { label: 'Qwant', icon: 'search', url: 'https://www.qwant.com/?q={name} {address}' },
       ],
     },
     {
@@ -722,13 +722,11 @@
   ];
 
   const ALLOWED_LOOKUP_PLACEHOLDERS = new Set([
-    'name', 'address', 'query', 'web_query', 'lat', 'lon',
-    'phone', 'email', 'website', 'brand', 'provider', 'id',
-  ]);
-  const REQUIRED_LOOKUP_PLACEHOLDERS = new Set([
-    'name', 'address', 'web_query', 'phone', 'email', 'website', 'brand',
+    'name', 'address', 'taxonomy', 'phone', 'website', 'socials',
+    'email', 'brand', 'confidence', 'status', 'provider', 'lat', 'lon', 'id',
   ]);
   const LOOKUP_URL_CHARS_RE = /^https?:\/\/[^\s\u0000-\u001f\u007f]+$/i;
+  const LOOKUP_TEMPLATE_DISALLOWED_RE = /[^\S ]|[\u0000-\u001f\u007f]/;
   const glyphSegmenter =
     typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
       ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
@@ -755,12 +753,12 @@
 
   function validateLookupUrl(raw) {
     const trimmed = String(raw || '').trim();
-    if (!LOOKUP_URL_CHARS_RE.test(trimmed)) {
-      return { ok: false, error: 'URL template must start with https:// or http:// with no spaces.' };
+    if (!/^https?:\/\//i.test(trimmed) || LOOKUP_TEMPLATE_DISALLOWED_RE.test(trimmed)) {
+      return { ok: false, error: 'URL template must start with https:// or http:// with no tabs or newlines.' };
     }
     const authority = trimmed.replace(/^https?:\/\//i, '').split(/[/?#\\]/, 1)[0];
-    if (!authority || /[{}]/.test(authority)) {
-      return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname.' };
+    if (!authority || /[{} ]/.test(authority)) {
+      return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname (no spaces).' };
     }
     const tokenMatches = trimmed.matchAll(/\{([^}]*)\}/g);
     for (const match of tokenMatches) {
@@ -769,12 +767,15 @@
         return { ok: false, error: `Unknown placeholder {${match[1]}}.` };
       }
     }
-    const probed = trimmed.replace(/\{([a-z_]+)\}/gi, (_, k) => {
-      const key = k.toLowerCase();
-      if (key === 'lat' || key === 'lon') return '1.0';
-      if (key === 'website') return 'https%3A%2F%2Fexample.com';
-      return 'a%20b';
-    });
+    const probed = trimmed
+      .replace(/\{([a-z_]+)\}/gi, (_, k) => {
+        const key = k.toLowerCase();
+        if (key === 'lat' || key === 'lon' || key === 'confidence') return '1.0';
+        if (key === 'website' || key === 'socials') return 'https%3A%2F%2Fexample.com';
+        return 'a%20b';
+      })
+      .replace(/ /g, '%20')
+      .replace(/"/g, '%22');
     if (/[{}]/.test(probed)) {
       return { ok: false, error: 'Unmatched brace in URL template.' };
     }
@@ -874,18 +875,33 @@
 
   function resolveLookupUrl(template, rec) {
     if (!rec) return null;
-    let missingRequired = false;
-    const resolved = template.replace(/\{([a-z_]+)\}/gi, (match, rawKey) => {
+    let totalTokens = 0;
+    let nonEmptyTokens = 0;
+    let emptyTokens = 0;
+    let resolved = template.replace(/\{([a-z_]+)\}/gi, (match, rawKey) => {
       const key = rawKey.toLowerCase();
       if (!ALLOWED_LOOKUP_PLACEHOLDERS.has(key)) return match;
-      const val = rec[key];
-      if (REQUIRED_LOOKUP_PLACEHOLDERS.has(key) && !val) {
-        missingRequired = true;
+      totalTokens += 1;
+      const val = String(rec[key] ?? '').trim();
+      if (!val) {
+        emptyTokens += 1;
         return '';
       }
-      return encodeURIComponent(String(val ?? ''));
+      nonEmptyTokens += 1;
+      return encodeURIComponent(val);
     });
-    if (missingRequired || !isSafeHttpUrl(resolved)) return null;
+    if (totalTokens > 0 && nonEmptyTokens === 0) return null;
+    if (emptyTokens > 0) {
+      resolved = resolved.replace(/""/g, '');
+    }
+    resolved = resolved
+      .replace(/ {2,}/g, ' ')
+      .replace(/ +([?&#=])/g, '$1')
+      .replace(/([?&#=]) +/g, '$1')
+      .trim()
+      .replace(/ /g, '%20')
+      .replace(/"/g, '%22');
+    if (!isSafeHttpUrl(resolved)) return null;
     return resolved;
   }
 
@@ -1488,6 +1504,28 @@
         selectedGlyph = '';
         syncIconPreview();
         if (urlInput) urlInput.value = preset.url;
+      });
+    }
+
+    if (form && urlInput) {
+      form.querySelectorAll('[data-insert-token]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const token = chip.dataset.insertToken;
+          if (!token) return;
+          const val = urlInput.value;
+          const start = typeof urlInput.selectionStart === 'number' ? urlInput.selectionStart : val.length;
+          const end = typeof urlInput.selectionEnd === 'number' ? urlInput.selectionEnd : val.length;
+          const before = val.slice(0, start);
+          const after = val.slice(end);
+          const prevChar = before.slice(-1);
+          const needsSpace = Boolean(prevChar) && /[}a-z0-9]/i.test(prevChar);
+          const inserted = (needsSpace ? ' ' : '') + token;
+          urlInput.value = before + inserted + after;
+          const caret = start + inserted.length;
+          urlInput.focus({ preventScroll: true });
+          urlInput.setSelectionRange(caret, caret);
+          showError('');
+        });
       });
     }
 

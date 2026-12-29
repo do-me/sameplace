@@ -670,6 +670,16 @@ def _clean_attr(value) -> str:
     return "" if value in (None, "", MISSING) else str(value).strip()
 
 
+def _clean_confidence(value) -> str:
+    if value in (None, "", MISSING):
+        return ""
+    try:
+        num = float(value)
+        return "" if pd.isna(num) else f"{num:.2f}"
+    except (TypeError, ValueError):
+        return str(value).strip()
+
+
 def _places_pair_context(
     S: State,
     key: tuple,
@@ -707,28 +717,26 @@ def _places_pair_context(
                     user_note = "" if pd.isna(raw_note) else str(raw_note)
                 break
 
-    maps_query_a = _lookup_query(attr_a, loc_a)
-    maps_query_b = _lookup_query(attr_b, loc_b)
-    web_query_a = _web_search_query(attr_a)
-    web_query_b = _web_search_query(attr_b)
     websites_a = _parse_urls(attr_a.get("website"))
     websites_b = _parse_urls(attr_b.get("website"))
     socials_a = _parse_urls(attr_a.get("socials"))
     socials_b = _parse_urls(attr_b.get("socials"))
 
-    def lookup_payload(rec, rec_id, point, maps_q, web_q, websites):
+    def lookup_payload(rec, rec_id, point):
         return {
             "name": _clean_attr(rec.get("name")),
             "address": _clean_attr(rec.get("address")),
-            "query": maps_q,
-            "web_query": web_q,
+            "taxonomy": _clean_attr(rec.get("taxonomy")).replace("_", " "),
+            "phone": _clean_attr(rec.get("phone")),
+            "website": _clean_attr(rec.get("website")),
+            "socials": _clean_attr(rec.get("socials")),
+            "email": _clean_attr(rec.get("email")),
+            "brand": _clean_attr(rec.get("brand")),
+            "confidence": _clean_confidence(rec.get("confidence")),
+            "status": _clean_attr(rec.get("operating_status")).replace("_", " "),
+            "provider": _clean_attr(rec.get("provider")),
             "lat": f"{point.y:.6f}",
             "lon": f"{point.x:.6f}",
-            "phone": _clean_attr(rec.get("phone")),
-            "email": _clean_attr(rec.get("email")),
-            "website": websites[0]["href"] if websites else "",
-            "brand": _clean_attr(rec.get("brand")),
-            "provider": _clean_attr(rec.get("provider")),
             "id": str(rec_id),
         }
 
@@ -756,24 +764,18 @@ def _places_pair_context(
         "distance_m": round(distance_m),
         "distance_label": spatial.format_distance(distance_m),
         "distance_far": distance_m >= 300,
-        "coords_a": {"lat": round(loc_a.y, 6), "lon": round(loc_a.x, 6)},
-        "coords_b": {"lat": round(loc_b.y, 6), "lon": round(loc_b.x, 6)},
         "map_config": map_config,
         "record_id_a": id_a,
         "record_id_b": id_b,
         "provider_a": provider_a,
         "provider_b": provider_b,
-        "maps_query_a": maps_query_a,
-        "maps_query_b": maps_query_b,
-        "web_query_a": web_query_a,
-        "web_query_b": web_query_b,
         "websites_a": websites_a,
         "websites_b": websites_b,
         "socials_a": socials_a,
         "socials_b": socials_b,
         "lookup_records": {
-            "A": lookup_payload(attr_a, id_a, loc_a, maps_query_a, web_query_a, websites_a),
-            "B": lookup_payload(attr_b, id_b, loc_b, maps_query_b, web_query_b, websites_b),
+            "A": lookup_payload(attr_a, id_a, loc_a),
+            "B": lookup_payload(attr_b, id_b, loc_b),
         },
         "field_status": _compare_place_attrs(attr_a, attr_b),
         "total_pairs": total_pairs,
@@ -786,22 +788,6 @@ def _places_pair_context(
         "user_vote": user_vote,
         "user_note": user_note,
     }
-
-
-def _lookup_query(record: Dict, point) -> str:
-    parts = [str(record.get(k)).strip() for k in ("name", "address") if record.get(k) not in (None, "", MISSING)]
-    return " ".join(parts) if parts else f"{point.y:.6f},{point.x:.6f}"
-
-
-def _web_search_query(record: Dict) -> str:
-    name = record.get("name")
-    address = record.get("address")
-    parts = []
-    if name not in (None, "", MISSING):
-        parts.append(f'"{str(name).strip()}"')
-    if address not in (None, "", MISSING):
-        parts.append(str(address).strip())
-    return " ".join(parts)
 
 
 def _parse_urls(raw) -> List[Dict[str, str]]:

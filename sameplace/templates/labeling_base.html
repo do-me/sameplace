@@ -289,18 +289,30 @@
           <input type="text"
                  id="sp-lookup-url"
                  class="sp-input sp-lookup-input sp-lookup-url-input"
-                 placeholder="https://example.com/?q={query}"
+                 placeholder="https://example.com/?q={name} {address}"
                  aria-label="URL template" />
           <button type="submit" id="sp-lookup-add-btn" class="sp-mini-btn sp-mini-btn-primary">Add</button>
         </div>
 
         <div id="sp-lookup-error" class="sp-lookup-error" role="alert" hidden></div>
 
-        <p class="sp-lookup-tokens">
-          Tokens: <code>{name}</code> <code>{address}</code> <code>{query}</code> <code>{web_query}</code>
-          <code>{lat}</code> <code>{lon}</code> <code>{phone}</code> <code>{email}</code>
-          <code>{website}</code> <code>{brand}</code> <code>{provider}</code> <code>{id}</code>
-        </p>
+        <div class="sp-lookup-tokens" role="group" aria-label="Insert field token into URL template">
+          <span class="sp-lookup-tokens-label">Tokens:</span>
+          <button type="button" class="sp-token-chip" data-insert-token="{name}">{name}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{address}">{address}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{taxonomy}">{taxonomy}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{phone}">{phone}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{website}">{website}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{socials}">{socials}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{email}">{email}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{brand}">{brand}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{confidence}">{confidence}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{status}">{status}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{provider}">{provider}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{lat}">{lat}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{lon}">{lon}</button>
+          <button type="button" class="sp-token-chip" data-insert-token="{id}">{id}</button>
+        </div>
       </form>
     </section>
   </div>

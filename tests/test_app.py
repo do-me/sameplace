@@ -294,7 +294,9 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'id="sp-picker-tab-emoji"',
         'id="sp-emoji-input"',
         'id="sp-lookup-url"',
+        'placeholder="https://example.com/?q={name} {address}"',
         'id="sp-lookup-reset"',
+        '<link rel="icon" type="image/svg+xml" href="/static/favicon.svg"',
         'data-preserve-state class="sp-brand"',
         'class="sp-cell-tools"',
         'class="sp-cell-actions"',
@@ -302,6 +304,39 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'data-field="provider" data-rec-letter="B" data-rec-num="2"',
     ):
         assert expected in page
+
+    expected_tokens = (
+        "{name}", "{address}", "{taxonomy}", "{phone}", "{website}", "{socials}",
+        "{email}", "{brand}", "{confidence}", "{status}", "{provider}", "{lat}", "{lon}", "{id}",
+    )
+    for tok in expected_tokens:
+        assert f'class="sp-token-chip" data-insert-token="{tok}"' in page
+    assert "{query}" not in page
+    assert "{web_query}" not in page
+
+    favicon_resp = client.get("/static/favicon.svg")
+    assert favicon_resp.status_code == 200
+    assert "image/svg+xml" in favicon_resp.content_type
+    assert b"<svg" in favicon_resp.data and b"#4051CC" in favicon_resp.data and b"#B54F00" in favicon_resp.data
+
+    import json as _json
+    import re as _re
+    from html import unescape as _unescape
+
+    lr_match = _re.search(r"data-lookup-records='([^']+)'", page)
+    assert lr_match is not None
+    lookup_records = _json.loads(_unescape(lr_match.group(1)))
+    expected_record_keys = {
+        "name", "address", "taxonomy", "phone", "website", "socials",
+        "email", "brand", "confidence", "status", "provider", "lat", "lon", "id",
+    }
+    assert set(lookup_records["A"].keys()) == expected_record_keys
+    assert set(lookup_records["B"].keys()) == expected_record_keys
+    assert lookup_records["A"]["taxonomy"] == "coffee shop"
+    assert lookup_records["A"]["confidence"] == "0.88"
+    assert lookup_records["A"]["status"] == "open"
+    assert lookup_records["A"]["socials"] == "https://www.facebook.com/a, https://www.instagram.com/a"
+    assert "query" not in lookup_records["A"] and "web_query" not in lookup_records["A"]
 
     assert "mailto:" not in page
     assert 'data-layout-mode="overlay"' not in page
@@ -427,15 +462,21 @@ def test_places_ui_missing_name_omits_translate_and_copy(write_pairs):
         pair(
             place("cand-1", "meta", 13.40, 52.52, "Named Place"),
             dict(id="base-1", dataset="osm", lon=13.4001, lat=52.5201, name=None, emails=None),
-        )
+        ),
+        pair(
+            place("cand-2", "meta", 13.41, 52.53, "Named Place 2"),
+            dict(id="base-2", dataset="osm", lon=13.4101, lat=52.5301, name=None, addresses=None, emails=None),
+        ),
     ]
     path = write_pairs(rows=rows, name="missing.parquet")
     app = create_app(str(path), annotation_redundancy=0, consensus_margin=1)
     client = app.test_client()
     assert client.post("/start-session", data={"username": "alice", "labelmode": "remaining", "dataset": "missing"}).status_code == 200
 
+    # Record A missing name, but has address -> Google Maps & Web Search remain rendered, Translate omitted
     page = client.get(pair_url(app, ("cand-1", "meta", "base-1", "osm"))).get_data(as_text=True)
     assert 'aria-label="Open Record A in Google Maps"' in page
+    assert 'aria-label="Web search Record A"' in page
     assert 'aria-label="Open Street View at Record A"' in page
     assert 'aria-label="Translate Record A name"' not in page
     assert 'aria-label="Copy Record A name"' not in page
@@ -443,6 +484,15 @@ def test_places_ui_missing_name_omits_translate_and_copy(write_pairs):
     assert 'aria-label="Translate Record B name"' in page
     assert 'aria-label="Copy Record B name"' in page
     assert 'aria-label="Copy Record B email"' in page
+
+    # Record A missing BOTH name and address -> Google Maps, Web Search & Translate omitted, Street View remains
+    page2 = client.get(pair_url(app, ("cand-2", "meta", "base-2", "osm"))).get_data(as_text=True)
+    assert 'aria-label="Open Record A in Google Maps"' not in page2
+    assert 'aria-label="Web search Record A"' not in page2
+    assert 'aria-label="Translate Record A name"' not in page2
+    assert 'aria-label="Open Street View at Record A"' in page2
+    assert 'aria-label="Open Record B in Google Maps"' in page2
+    assert 'aria-label="Web search Record B"' in page2
 
 
 def test_places_ui_state_url_params_preserved_across_redirects(app, client):

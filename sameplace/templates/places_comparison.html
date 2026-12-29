@@ -27,10 +27,12 @@
   <div class="sp-cell-val"><span class="sp-cell-text">{{ text }}</span><span class="sp-cell-tools"><span class="sp-cell-actions"></span>{% if text != '—' %}{{ cell_copy_btn(text, label) }}{% endif %}</span></div>
 {% endmacro %}
 
-{% macro lookup_actions(letter, record_num, rec, maps_q, web_q, coords) %}
+{% macro lookup_actions(letter, record_num, lrec) %}
+{% set search_q = (([lrec.name] if lrec.name else []) + ([lrec.address] if lrec.address else [])) | join(' ') %}
 <div class="sp-rec-actions" role="group" data-rec-letter="{{ letter }}" data-rec-num="{{ record_num }}" aria-label="Lookup tools for Record {{ letter }}">
+  {% if search_q %}
   <a class="sp-icon-link"
-     href="https://www.google.com/maps/search/?api=1&amp;query={{ maps_q | urlencode }}"
+     href="https://www.google.com/maps/search/?api=1&amp;query={{ search_q | urlencode }}"
      target="_blank"
      rel="noopener noreferrer"
      title="Open Record {{ letter }} in Google Maps"
@@ -40,9 +42,8 @@
       <circle cx="12" cy="10" r="3"></circle>
     </svg>
   </a>
-  {% if web_q %}
   <a class="sp-icon-link"
-     href="https://www.google.com/search?q={{ web_q | urlencode }}"
+     href="https://www.google.com/search?q={{ search_q | urlencode }}"
      target="_blank"
      rel="noopener noreferrer"
      title="Web search Record {{ letter }}"
@@ -54,7 +55,7 @@
   </a>
   {% endif %}
   <a class="sp-icon-link"
-     href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint={{ coords.lat }},{{ coords.lon }}"
+     href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint={{ lrec.lat }},{{ lrec.lon }}"
      target="_blank"
      rel="noopener noreferrer"
      title="Open Street View at Record {{ letter }}"
@@ -65,9 +66,9 @@
       <path d="M5 19.5c2 1.2 4.5 1.8 7 1.8s5-.6 7-1.8"></path>
     </svg>
   </a>
-  {% if rec.name != '—' %}
+  {% if lrec.name %}
   <a class="sp-icon-link"
-     href="https://translate.google.com/?sl=auto&amp;tl=en&amp;text={{ rec.name | urlencode }}&amp;op=translate"
+     href="https://translate.google.com/?sl=auto&amp;tl=en&amp;text={{ lrec.name | urlencode }}&amp;op=translate"
      target="_blank"
      rel="noopener noreferrer"
      title="Translate Record {{ letter }} name"
@@ -159,7 +160,7 @@
         <th scope="row" class="sp-rec-cell" abbr="Record A" title="Record A (ID: {{ ctx.record_id_a }})">
           <div class="sp-rec-cell-inner">
             <span class="sp-rec-tag sp-rec-tag-a">A</span>
-            {{ lookup_actions('A', '1', rec_a, ctx.maps_query_a, ctx.web_query_a, ctx.coords_a) }}
+            {{ lookup_actions('A', '1', ctx.lookup_records.A) }}
           </div>
         </th>
         <td data-field="name" data-rec-letter="A" data-rec-num="1" class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_a.name == '—' else '') }}">{{ copy_cell(rec_a.name, 'Copy Record A name') }}</td>
@@ -178,7 +179,7 @@
         <th scope="row" class="sp-rec-cell" abbr="Record B" title="Record B (ID: {{ ctx.record_id_b }})">
           <div class="sp-rec-cell-inner">
             <span class="sp-rec-tag sp-rec-tag-b">B</span>
-            {{ lookup_actions('B', '2', rec_b, ctx.maps_query_b, ctx.web_query_b, ctx.coords_b) }}
+            {{ lookup_actions('B', '2', ctx.lookup_records.B) }}
           </div>
         </th>
         <td data-field="name" data-rec-letter="B" data-rec-num="2" class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_b.name == '—' else '') }}">{{ copy_cell(rec_b.name, 'Copy Record B name') }}</td>
@@ -206,13 +207,13 @@
         <th scope="col" class="sp-vhead-a" abbr="Record A" data-pin-hover="A" title="ID: {{ ctx.record_id_a }}">
           <div class="sp-vhead-inner">
             <span class="sp-vhead-label">Record A</span>
-            {{ lookup_actions('A', '1', rec_a, ctx.maps_query_a, ctx.web_query_a, ctx.coords_a) }}
+            {{ lookup_actions('A', '1', ctx.lookup_records.A) }}
           </div>
         </th>
         <th scope="col" class="sp-vhead-b" abbr="Record B" data-pin-hover="B" title="ID: {{ ctx.record_id_b }}">
           <div class="sp-vhead-inner">
             <span class="sp-vhead-label">Record B</span>
-            {{ lookup_actions('B', '2', rec_b, ctx.maps_query_b, ctx.web_query_b, ctx.coords_b) }}
+            {{ lookup_actions('B', '2', ctx.lookup_records.B) }}
           </div>
         </th>
       </tr>

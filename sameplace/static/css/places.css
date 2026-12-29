@@ -2306,19 +2306,51 @@ body.sp-workspace-body {
 }
 
 .sp-lookup-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.24rem;
   font-size: 0.68rem;
   color: var(--sp-ink-muted);
-  line-height: 1.5;
+  line-height: 1.4;
 }
 
-.sp-lookup-tokens code {
+.sp-lookup-tokens-label {
+  margin-inline-end: 0.1rem;
+}
+
+.sp-token-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
   font-family: var(--sp-font-mono);
   font-size: 0.66rem;
+  line-height: 1.25;
   background: var(--sp-surface);
   border: 1px solid var(--sp-border);
   border-radius: 3px;
-  padding: 0 0.22rem;
+  padding: 0.1rem 0.3rem;
   color: var(--sp-ink-secondary);
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+@media (hover: hover) {
+  .sp-token-chip:hover {
+    background: var(--sp-rec-a-tint);
+    border-color: var(--omf-blue);
+    color: var(--omf-navy);
+  }
+}
+
+.sp-token-chip:active {
+  background: var(--sp-hover);
+}
+
+@media (pointer: coarse) {
+  .sp-token-chip {
+    padding: 0.22rem 0.42rem;
+  }
 }
 
 .sp-setting-toggle {
