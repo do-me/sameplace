@@ -249,23 +249,28 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'id="places-map"',
         'data-layout-mode="horizontal"',
         'data-layout-mode="vertical"',
-        'data-layout-mode="overlay"',
+        'data-float-toggle',
+        'data-float-grip',
+        'data-resize-dir="se"',
         'data-lookup-records=',
         '<th scope="col">Record</th>',
         'Email',
         'info@example.com',
         'class="sp-cell-email',
+        'class="sp-cell-val"',
+        'class="copy-button sp-cell-copy"',
+        'data-copy-text="https://example.com"',
+        'data-copy-text="https://www.facebook.com/a, https://www.instagram.com/a"',
+        '&amp;op=translate',
         'class="sp-rec-cell-inner"',
         'class="sp-vhead-inner"',
         'class="sp-rec-actions"',
         '<span class="sp-vhead-label">Record A</span>',
         '<span class="sp-vhead-label">Record B</span>',
-        'id="rec-a-name"',
-        'id="rec-b-name"',
-        'id="rec-a-name-v"',
-        'id="rec-b-name-v"',
         'aria-label="Open Record A in Google Maps"',
         'aria-label="Open Street View at Record B"',
+        'aria-label="Copy Record A name"',
+        'aria-label="Copy Record B address"',
         'popovertarget="places-settings-popover"',
         'id="places-settings-popover"',
         'id="places-pinned-stats"',
@@ -280,16 +285,23 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'id="sp-lookup-list"',
         'id="sp-lookup-add-form"',
         'id="sp-lookup-preset"',
-        'id="sp-lookup-icon"',
-        'id="sp-lookup-glyph"',
+        'id="sp-lookup-icon-btn"',
+        'id="sp-icon-picker"',
+        'id="sp-picker-tab-icons"',
+        'id="sp-picker-tab-emoji"',
+        'id="sp-emoji-input"',
         'id="sp-lookup-url"',
         'id="sp-lookup-reset"',
     ):
         assert expected in page
 
     assert "mailto:" not in page
+    assert 'data-layout-mode="overlay"' not in page
+    assert 'class="copy-tip"' not in page
+    assert 'id="sp-lookup-glyph"' not in page
 
-    # Structural check: sp-rec-actions live inside <th> with abbr="Record A"/"Record B", never inside td.sp-cell-name
+    # Structural check: sp-rec-actions live inside <th> with abbr="Record A"/"Record B" and hold NO copy buttons;
+    # per-cell .sp-cell-copy buttons live inside <td> cells (never inside .sp-rec-actions)
     from html.parser import HTMLParser
 
     class TableStructureParser(HTMLParser):
@@ -298,6 +310,8 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
             self.stack = []
             self.action_parents = []
             self.name_td_has_actions = False
+            self.copy_in_rec_actions = False
+            self.cell_copy_count = 0
 
         def handle_starttag(self, tag, attrs):
             attr_map = dict(attrs)
@@ -308,6 +322,11 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
                 self.action_parents.append((th_ancestor.get("abbr") if th_ancestor else None, td_ancestor is not None))
                 if td_ancestor and "sp-cell-name" in (td_ancestor.get("class") or "").split():
                     self.name_td_has_actions = True
+            if "copy-button" in classes:
+                if any("sp-rec-actions" in (a.get("class") or "").split() for _, a in self.stack):
+                    self.copy_in_rec_actions = True
+            if "sp-cell-copy" in classes:
+                self.cell_copy_count += 1
             self.stack.append((tag, attr_map))
 
         def handle_endtag(self, tag):
@@ -325,6 +344,9 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         ("Record B", False),
     ]
     assert not parser.name_td_has_actions
+    assert not parser.copy_in_rec_actions
+    # All 11 attributes are populated for both A and B in both Horizontal and Vertical tables (11 * 2 * 2 = 44)
+    assert parser.cell_copy_count == 44
 
     # Both horizontal and vertical tables embed lookup icons inside the Record cell, not Name
     assert page.count('class="sp-rec-actions"') == 4
@@ -380,7 +402,7 @@ def test_places_ui_missing_name_omits_translate_and_copy(write_pairs):
     rows = [
         pair(
             place("cand-1", "meta", 13.40, 52.52, "Named Place"),
-            dict(id="base-1", dataset="osm", lon=13.4001, lat=52.5201, name=None),
+            dict(id="base-1", dataset="osm", lon=13.4001, lat=52.5201, name=None, emails=None),
         )
     ]
     path = write_pairs(rows=rows, name="missing.parquet")
@@ -393,8 +415,10 @@ def test_places_ui_missing_name_omits_translate_and_copy(write_pairs):
     assert 'aria-label="Open Street View at Record A"' in page
     assert 'aria-label="Translate Record A name"' not in page
     assert 'aria-label="Copy Record A name"' not in page
+    assert 'aria-label="Copy Record A email"' not in page
     assert 'aria-label="Translate Record B name"' in page
     assert 'aria-label="Copy Record B name"' in page
+    assert 'aria-label="Copy Record B email"' in page
 
 
 def test_places_ui_state_url_params_preserved_across_redirects(app, client):
@@ -404,17 +428,25 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     assert "style=openfreemap-liberty" in resp.headers["Location"]
     assert "split=60" in resp.headers["Location"]
 
+    float_resp = client.get("/places/label?view=horizontal&float=1&style=osm-vector")
+    assert float_resp.status_code == 302
+    assert "view=horizontal" in float_resp.headers["Location"]
+    assert "float=1" in float_resp.headers["Location"]
+
+    # Legacy ?view=overlay normalizes cleanly to view=vertical&float=1
     overlay_resp = client.get("/places/label?view=overlay&style=osm-vector")
     assert overlay_resp.status_code == 302
-    assert "view=overlay" in overlay_resp.headers["Location"]
+    assert "view=vertical" in overlay_resp.headers["Location"]
+    assert "float=1" in overlay_resp.headers["Location"]
 
     key = DEFAULT_KEYS[0]
     post = client.post(
-        "/places/store-label?view=overlay&style=esri-hybrid&split=55",
+        "/places/store-label?view=horizontal&float=1&style=esri-hybrid&split=55",
         data={**key_form(key), "label": MATCH},
     )
     assert post.status_code == 303
-    assert "view=overlay" in post.headers["Location"]
+    assert "view=horizontal" in post.headers["Location"]
+    assert "float=1" in post.headers["Location"]
     assert "style=esri-hybrid" in post.headers["Location"]
     assert "split=55" in post.headers["Location"]
 

@@ -9,6 +9,8 @@
   'use strict';
 
   const STORAGE_LAYOUT_KEY = 'sameplace.places.layoutMode';
+  const STORAGE_FLOATING_KEY = 'sameplace.places.floating';
+  const STORAGE_FLOAT_RECT_PREFIX = 'sameplace.places.floatRect.';
   const STORAGE_SPLIT_H_KEY = 'sameplace.places.splitHorizontalPct';
   const STORAGE_SPLIT_V_KEY = 'sameplace.places.splitVerticalPct';
   const STORAGE_HIGHLIGHT_KEY = 'sameplace.places.highlightMatches';
@@ -19,8 +21,8 @@
   const DEFAULT_MATCH_INK = '#166534';
   const DEFAULT_VERTICAL_SPLIT = 60;
   const MAX_LOOKUP_ACTIONS = 12;
-  const VALID_LAYOUTS = ['horizontal', 'vertical', 'overlay'];
-  const URL_STATE_KEYS = ['view', 'style', 'split'];
+  const VALID_LAYOUTS = ['horizontal', 'vertical'];
+  const URL_STATE_KEYS = ['view', 'float', 'style', 'split'];
   const DEFAULT_GUIDE_URL = 'https://docs.overturemaps.org/guides/places/labeling-guide/';
 
   /* ---------- URL Query Param State Sync ---------- */
@@ -62,9 +64,27 @@
   };
   window.SameplaceState = SameplaceState;
 
-  const copyTimers = new WeakMap();
-  const activeCopyButtons = new Set();
+  let sharedCopyTip = null;
+  let activeCopyButton = null;
+  let copyHideTimer = null;
+  let copyClearTimer = null;
   let lastCopyAnnouncement = '';
+
+  function getSharedCopyTip() {
+    if (sharedCopyTip && sharedCopyTip.isConnected) return sharedCopyTip;
+    const existing = document.getElementById('sp-copy-tip');
+    if (existing) {
+      sharedCopyTip = existing;
+      return sharedCopyTip;
+    }
+    sharedCopyTip = document.createElement('span');
+    sharedCopyTip.id = 'sp-copy-tip';
+    sharedCopyTip.className = 'copy-tip';
+    sharedCopyTip.setAttribute('role', 'status');
+    sharedCopyTip.setAttribute('aria-live', 'polite');
+    document.body.appendChild(sharedCopyTip);
+    return sharedCopyTip;
+  }
 
   function legacyCopy(text) {
     const previousFocus = document.activeElement;
@@ -81,36 +101,27 @@
     }
   }
 
-  function clearCopyTimers(button) {
-    const timers = copyTimers.get(button);
-    if (!timers) return;
-    clearTimeout(timers.hide);
-    clearTimeout(timers.clear);
-    copyTimers.delete(button);
-  }
-
-  function dismissCopyTip(button, immediate) {
-    const tip = button.nextElementSibling;
-    clearCopyTimers(button);
-    button.removeAttribute('data-copied');
-    button.removeAttribute('data-failed');
-    activeCopyButtons.delete(button);
-    if (!tip) return;
+  function dismissCopyTip(immediate) {
+    clearTimeout(copyHideTimer);
+    clearTimeout(copyClearTimer);
+    copyHideTimer = null;
+    copyClearTimer = null;
+    if (activeCopyButton) {
+      activeCopyButton.removeAttribute('data-copied');
+      activeCopyButton.removeAttribute('data-failed');
+      activeCopyButton = null;
+    }
+    if (!sharedCopyTip) return;
+    sharedCopyTip.classList.remove('is-visible');
     if (immediate) {
-      tip.textContent = '';
+      sharedCopyTip.textContent = '';
     } else {
-      const clearId = setTimeout(() => {
-        if (!button.hasAttribute('data-copied') && !button.hasAttribute('data-failed')) {
-          tip.textContent = '';
+      copyClearTimer = setTimeout(() => {
+        if (sharedCopyTip && !sharedCopyTip.classList.contains('is-visible')) {
+          sharedCopyTip.textContent = '';
         }
       }, 200);
-      copyTimers.set(button, { hide: null, clear: clearId });
     }
-  }
-
-  function dismissActiveCopyTips() {
-    if (!activeCopyButtons.size) return;
-    Array.from(activeCopyButtons).forEach((btn) => dismissCopyTip(btn, true));
   }
 
   function positionCopyTip(button, tip) {
@@ -136,40 +147,33 @@
   }
 
   function reportCopy(button, ok) {
-    const tip = button.nextElementSibling;
-    clearCopyTimers(button);
-    button.removeAttribute('data-copied');
-    button.removeAttribute('data-failed');
+    dismissCopyTip(true);
+    const tip = getSharedCopyTip();
     let message = ok ? 'Copied' : 'Copy failed';
     if (message === lastCopyAnnouncement) message += '\u00A0';
     lastCopyAnnouncement = message;
-    if (tip) {
-      tip.textContent = message;
-      positionCopyTip(button, tip);
-      void tip.offsetWidth;
-    } else {
-      void button.offsetWidth;
-    }
+    tip.textContent = message;
+    positionCopyTip(button, tip);
+    void tip.offsetWidth;
     button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
-    activeCopyButtons.add(button);
-    const hideId = setTimeout(() => dismissCopyTip(button, false), 1800);
-    copyTimers.set(button, { hide: hideId, clear: null });
+    tip.classList.add('is-visible');
+    activeCopyButton = button;
+    copyHideTimer = setTimeout(() => dismissCopyTip(false), 1800);
   }
 
-  async function runCopy(button, target) {
-    if (!target) return;
-    const text = target.matches('input, textarea') ? target.value : target.innerText.trim();
-    if (!text) return;
+  async function runCopyText(button, text) {
+    const value = String(text ?? '').trim();
+    if (!value) return;
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else if (!legacyCopy(text)) {
+        await navigator.clipboard.writeText(value);
+      } else if (!legacyCopy(value)) {
         throw new Error('Copy failed');
       }
       reportCopy(button, true);
     } catch {
       try {
-        if (legacyCopy(text)) {
+        if (legacyCopy(value)) {
           reportCopy(button, true);
           return;
         }
@@ -180,26 +184,40 @@
     }
   }
 
+  function runCopyTarget(button, target) {
+    if (!target) return;
+    const text = target.matches('input, textarea') ? target.value : target.innerText.trim();
+    return runCopyText(button, text);
+  }
+
   function initCopyButtons() {
+    document.addEventListener('click', (event) => {
+      if (event.defaultPrevented) return;
+      const cellBtn = event.target.closest('button[data-copy-text]');
+      if (cellBtn) {
+        runCopyText(cellBtn, cellBtn.dataset.copyText);
+        return;
+      }
+      if (!('CommandEvent' in window)) {
+        const cmdBtn = event.target.closest('button[command="--copy"]');
+        if (!cmdBtn) return;
+        const target = document.getElementById(cmdBtn.getAttribute('commandfor'));
+        if (target) runCopyTarget(cmdBtn, target);
+      }
+    });
+
     if ('CommandEvent' in window) {
       document.addEventListener(
         'command',
         (event) => {
-          if (event.command === '--copy') runCopy(event.source, event.target);
+          if (event.command === '--copy') runCopyTarget(event.source, event.target);
         },
         true
       );
-    } else {
-      document.addEventListener('click', (event) => {
-        if (event.defaultPrevented) return;
-        const button = event.target.closest('button[command="--copy"]');
-        if (!button) return;
-        const target = document.getElementById(button.getAttribute('commandfor'));
-        if (target) runCopy(button, target);
-      });
     }
-    document.addEventListener('scroll', dismissActiveCopyTips, true);
-    window.addEventListener('resize', dismissActiveCopyTips);
+    const dismissNow = () => dismissCopyTip(true);
+    document.addEventListener('scroll', dismissNow, true);
+    window.addEventListener('resize', dismissNow);
   }
 
   function getOpenPopover() {
@@ -424,6 +442,14 @@
         ['circle', { cx: '12', cy: '10', r: '3' }],
       ],
     },
+    map: {
+      name: 'Map',
+      shapes: [
+        ['polygon', { points: '3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6' }],
+        ['line', { x1: '9', y1: '3', x2: '9', y2: '18' }],
+        ['line', { x1: '15', y1: '6', x2: '15', y2: '21' }],
+      ],
+    },
     search: {
       name: 'Search',
       shapes: [
@@ -480,6 +506,32 @@
         ['path', { d: 'M8 7h2M14 7h2M8 11h2M14 11h2' }],
       ],
     },
+    store: {
+      name: 'Store',
+      shapes: [
+        ['path', { d: 'M3 9l2-5h14l2 5' }],
+        ['path', { d: 'M4 9v11h16V9' }],
+        ['path', { d: 'M9 20v-6h6v6' }],
+      ],
+    },
+    coffee: {
+      name: 'Cafe',
+      shapes: [
+        ['path', { d: 'M17 8h1a4 4 0 0 1 0 8h-1' }],
+        ['path', { d: 'M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z' }],
+        ['line', { x1: '6', y1: '2', x2: '6', y2: '5' }],
+        ['line', { x1: '10', y1: '2', x2: '10', y2: '5' }],
+      ],
+    },
+    car: {
+      name: 'Car',
+      shapes: [
+        ['path', { d: 'M5 11l2-5h10l2 5' }],
+        ['rect', { x: '3', y: '11', width: '18', height: '6', rx: '2' }],
+        ['circle', { cx: '7.5', cy: '17', r: '1.5' }],
+        ['circle', { cx: '16.5', cy: '17', r: '1.5' }],
+      ],
+    },
     phone: {
       name: 'Phone',
       shapes: [
@@ -493,20 +545,118 @@
         ['polyline', { points: '3 7 12 13 21 7' }],
       ],
     },
+    camera: {
+      name: 'Camera',
+      shapes: [
+        ['path', { d: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z' }],
+        ['circle', { cx: '12', cy: '13', r: '4' }],
+      ],
+    },
+    eye: {
+      name: 'View',
+      shapes: [
+        ['path', { d: 'M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z' }],
+        ['circle', { cx: '12', cy: '12', r: '3' }],
+      ],
+    },
+    bookmark: {
+      name: 'Bookmark',
+      shapes: [
+        ['path', { d: 'M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z' }],
+      ],
+    },
     star: {
       name: 'Star',
       shapes: [
         ['polygon', { points: '12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2' }],
       ],
     },
+    info: {
+      name: 'Info',
+      shapes: [
+        ['circle', { cx: '12', cy: '12', r: '9' }],
+        ['line', { x1: '12', y1: '16', x2: '12', y2: '12' }],
+        ['line', { x1: '12', y1: '8', x2: '12.01', y2: '8' }],
+      ],
+    },
+    flag: {
+      name: 'Flag',
+      shapes: [
+        ['path', { d: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z' }],
+        ['line', { x1: '4', y1: '22', x2: '4', y2: '15' }],
+      ],
+    },
   };
+
+  const LOOKUP_EMOJI_GROUPS = [
+    {
+      group: 'Maps & Places',
+      items: [
+        ['🗺️', 'map world atlas'], ['📍', 'pin location place'], ['📌', 'pushpin pin marker'],
+        ['🧭', 'compass navigate direction'], ['🌍', 'earth globe europe africa'], ['🌎', 'earth globe americas'],
+        ['🌏', 'earth globe asia'], ['🛰️', 'satellite imagery'], ['🏔️', 'mountain nature'],
+        ['🏖️', 'beach coast'], ['🏞️', 'park landscape'], ['🏙️', 'city skyline'],
+        ['🏠', 'house home address'], ['🏢', 'office building'],
+      ],
+    },
+    {
+      group: 'Search & Tools',
+      items: [
+        ['🔍', 'search find magnifying glass'], ['🔎', 'search lookup zoom'], ['🌐', 'web globe internet'],
+        ['🔗', 'link url chain'], ['📋', 'clipboard notes list'], ['🏷️', 'tag label category'],
+        ['📖', 'book guide docs'], ['📚', 'books reference wiki'], ['📰', 'news article press'],
+        ['💻', 'computer web'], ['📱', 'mobile phone app'], ['☎️', 'phone call telephone'],
+        ['📧', 'email mail'], ['🛠️', 'tools settings'],
+      ],
+    },
+    {
+      group: 'Streets & Transit',
+      items: [
+        ['🚶', 'walk street view person'], ['🚗', 'car drive road'], ['🚕', 'taxi cab'],
+        ['🚌', 'bus transit'], ['🚆', 'train station rail'], ['🚲', 'bike bicycle'],
+        ['⛽', 'gas fuel station'], ['🔌', 'ev electric charger'], ['🅿️', 'parking lot'],
+        ['✈️', 'airport flight'], ['🚢', 'ferry port ship'], ['🚦', 'traffic light'],
+        ['🛣️', 'highway road'], ['🚧', 'construction closed'],
+      ],
+    },
+    {
+      group: 'Food & Shops',
+      items: [
+        ['☕', 'coffee cafe drink'], ['🍽️', 'restaurant dining food'], ['🍕', 'pizza food'],
+        ['🍔', 'burger fast food'], ['🥐', 'bakery pastry bread'], ['🍺', 'bar pub beer'],
+        ['🍷', 'wine restaurant'], ['🛒', 'grocery supermarket cart'], ['🛍️', 'shopping retail'],
+        ['🏪', 'convenience store shop'], ['🏬', 'mall department store'], ['🏨', 'hotel lodging'],
+        ['🏥', 'hospital clinic medical'], ['💊', 'pharmacy drugstore'], ['🏦', 'bank atm finance'],
+        ['📮', 'post office mail'],
+      ],
+    },
+    {
+      group: 'Languages & Flags',
+      items: [
+        ['🗣️', 'translate speak language'], ['💬', 'chat translate text'], ['🔤', 'letters abc translate'],
+        ['🇺🇸', 'usa us flag english'], ['🇬🇧', 'uk gb flag english'], ['🇩🇪', 'germany de flag german'],
+        ['🇫🇷', 'france fr flag french'], ['🇪🇸', 'spain es flag spanish'], ['🇮🇹', 'italy it flag italian'],
+        ['🇯🇵', 'japan jp flag japanese'], ['🇰🇷', 'korea kr flag korean'], ['🇨🇳', 'china cn flag chinese'],
+        ['🇧🇷', 'brazil br flag portuguese'], ['🇪🇺', 'europe eu flag'],
+      ],
+    },
+    {
+      group: 'Symbols',
+      items: [
+        ['⭐', 'star favorite rating'], ['❤️', 'heart like'], ['✅', 'check match verified'],
+        ['❓', 'question unsure help'], ['❗', 'alert important warning'], ['💡', 'idea tip'],
+        ['👁️', 'eye view inspect'], ['📸', 'camera photo street'], ['🔖', 'bookmark save'],
+        ['🚩', 'flag mark report'], ['🎯', 'target focus center'], ['⚡', 'fast quick bolt'],
+      ],
+    },
+  ];
 
   const LOOKUP_PRESET_GROUPS = [
     {
       group: 'Maps',
       items: [
         { label: 'Google Maps', icon: 'pin', url: 'https://www.google.com/maps/search/?api=1&query={query}' },
-        { label: 'OpenStreetMap', icon: 'pin', url: 'https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=18/{lat}/{lon}' },
+        { label: 'OpenStreetMap', icon: 'map', url: 'https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=18/{lat}/{lon}' },
         { label: 'Apple Maps', icon: 'pin', url: 'https://maps.apple.com/?ll={lat},{lon}&q={query}' },
         { label: 'Bing Maps', icon: 'pin', url: 'https://www.bing.com/maps?cp={lat}~{lon}&lvl=18&q={query}' },
       ],
@@ -517,8 +667,9 @@
         { label: 'Google Search', icon: 'search', url: 'https://www.google.com/search?q={web_query}' },
         { label: 'DuckDuckGo', icon: 'search', url: 'https://duckduckgo.com/?q={web_query}' },
         { label: 'Bing Search', icon: 'search', url: 'https://www.bing.com/search?q={web_query}' },
-        { label: 'Kagi', icon: 'search', url: 'https://kagi.com/search?q={web_query}' },
+        { label: 'Brave Search', icon: 'search', url: 'https://search.brave.com/search?q={web_query}' },
         { label: 'Startpage', icon: 'search', url: 'https://www.startpage.com/do/search?q={web_query}' },
+        { label: 'Qwant', icon: 'search', url: 'https://www.qwant.com/?q={web_query}' },
       ],
     },
     {
@@ -532,8 +683,8 @@
     {
       group: 'Translate',
       items: [
-        { label: 'Google Translate', icon: 'translate', url: 'https://translate.google.com/?sl=auto&tl=en&text={name}' },
-        { label: 'DeepL', icon: 'translate', url: 'https://www.deepl.com/translator#auto/en/{name}' },
+        { label: 'Google Translate', icon: 'translate', url: 'https://translate.google.com/?sl=auto&tl=en&text={name}&op=translate' },
+        { label: 'Bing Translator', icon: 'translate', url: 'https://www.bing.com/translator/?from=auto&to=en&text={name}' },
       ],
     },
   ];
@@ -698,8 +849,17 @@
     const form = document.getElementById('sp-lookup-add-form');
     const presetSel = document.getElementById('sp-lookup-preset');
     const labelInput = document.getElementById('sp-lookup-label');
-    const iconSel = document.getElementById('sp-lookup-icon');
-    const glyphInput = document.getElementById('sp-lookup-glyph');
+    const iconBtn = document.getElementById('sp-lookup-icon-btn');
+    const iconPreview = document.getElementById('sp-lookup-icon-preview');
+    const pickerEl = document.getElementById('sp-icon-picker');
+    const tabIcons = document.getElementById('sp-picker-tab-icons');
+    const tabEmoji = document.getElementById('sp-picker-tab-emoji');
+    const panelIcons = document.getElementById('sp-picker-panel-icons');
+    const panelEmoji = document.getElementById('sp-picker-panel-emoji');
+    const iconsGrid = document.getElementById('sp-picker-icons-grid');
+    const emojiInput = document.getElementById('sp-emoji-input');
+    const emojiUseBtn = document.getElementById('sp-emoji-use-btn');
+    const emojiGroupsEl = document.getElementById('sp-picker-emoji-groups');
     const urlInput = document.getElementById('sp-lookup-url');
     const errorEl = document.getElementById('sp-lookup-error');
     const compRoot = document.querySelector('.sp-comparison[data-lookup-records]');
@@ -715,6 +875,8 @@
 
     const loaded = loadStoredLookupActions();
     let actions = loaded.actions;
+    let selectedIcon = 'link';
+    let selectedGlyph = '';
 
     function showError(msg, badInput) {
       if (labelInput) labelInput.removeAttribute('aria-invalid');
@@ -730,14 +892,225 @@
       }
     }
 
+    function syncIconPreview() {
+      if (iconPreview) {
+        iconPreview.textContent = '';
+        iconPreview.appendChild(createActionGraphic({ icon: selectedIcon, glyph: selectedGlyph }));
+      }
+      if (iconsGrid) {
+        iconsGrid.querySelectorAll('.sp-picker-item').forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(!selectedGlyph && btn.dataset.iconKey === selectedIcon));
+        });
+      }
+      if (emojiGroupsEl) {
+        emojiGroupsEl.querySelectorAll('.sp-picker-item').forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(Boolean(selectedGlyph) && btn.dataset.emoji === selectedGlyph));
+        });
+      }
+    }
+
+    function closePicker(restoreFocus) {
+      if (!pickerEl || pickerEl.hidden) return;
+      pickerEl.hidden = true;
+      iconBtn?.setAttribute('aria-expanded', 'false');
+      if (restoreFocus) iconBtn?.focus({ preventScroll: true });
+    }
+
+    function selectPickerTab(tab) {
+      const isEmoji = tab === 'emoji';
+      if (tabIcons) {
+        tabIcons.setAttribute('aria-selected', String(!isEmoji));
+        tabIcons.tabIndex = isEmoji ? -1 : 0;
+      }
+      if (tabEmoji) {
+        tabEmoji.setAttribute('aria-selected', String(isEmoji));
+        tabEmoji.tabIndex = isEmoji ? 0 : -1;
+      }
+      if (panelIcons) panelIcons.hidden = isEmoji;
+      if (panelEmoji) panelEmoji.hidden = !isEmoji;
+      if (isEmoji) {
+        emojiInput?.focus({ preventScroll: true });
+        pickerEl?.scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    function renderEmojiGrid(query) {
+      if (!emojiGroupsEl) return;
+      const raw = String(query || '').trim();
+      const q = raw.toLowerCase();
+      emojiGroupsEl.textContent = '';
+      let totalMatches = 0;
+
+      LOOKUP_EMOJI_GROUPS.forEach(({ group, items }) => {
+        const matched = q
+          ? items.filter(([em, kw]) => em.includes(raw) || kw.includes(q))
+          : items;
+        if (!matched.length) return;
+        totalMatches += matched.length;
+
+        const section = document.createElement('div');
+        const heading = document.createElement('div');
+        heading.className = 'sp-emoji-group-title';
+        heading.textContent = group;
+
+        const grid = document.createElement('div');
+        grid.className = 'sp-picker-grid';
+        matched.forEach(([em, kw]) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'sp-picker-item';
+          btn.dataset.emoji = em;
+          btn.textContent = em;
+          btn.title = kw.split(' ')[0];
+          btn.setAttribute('aria-label', `Select ${kw.split(' ')[0]} emoji`);
+          btn.setAttribute('aria-pressed', String(selectedGlyph === em));
+          btn.addEventListener('click', () => {
+            selectedGlyph = sanitizeGlyph(em);
+            syncIconPreview();
+            closePicker(true);
+          });
+          grid.appendChild(btn);
+        });
+
+        section.append(heading, grid);
+        emojiGroupsEl.appendChild(section);
+      });
+
+      if (!totalMatches) {
+        const empty = document.createElement('div');
+        empty.className = 'sp-emoji-empty';
+        empty.textContent = 'No matching presets — paste any emoji above to use it.';
+        emojiGroupsEl.appendChild(empty);
+      }
+
+      if (emojiUseBtn) {
+        const customGlyph = sanitizeGlyph(raw);
+        const isSymbolOrCustom = Boolean(customGlyph) && (!/^[a-z0-9\s-]+$/i.test(raw) || totalMatches === 0);
+        if (isSymbolOrCustom) {
+          emojiUseBtn.textContent = `Use ${customGlyph}`;
+          emojiUseBtn.dataset.customGlyph = customGlyph;
+          emojiUseBtn.hidden = false;
+        } else {
+          emojiUseBtn.hidden = true;
+          delete emojiUseBtn.dataset.customGlyph;
+        }
+      }
+    }
+
+    if (iconsGrid) {
+      iconsGrid.textContent = '';
+      Object.entries(LOOKUP_ICONS).forEach(([key, spec]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sp-picker-item';
+        btn.dataset.iconKey = key;
+        btn.title = spec.name;
+        btn.setAttribute('aria-label', spec.name);
+        btn.setAttribute('aria-pressed', String(!selectedGlyph && key === selectedIcon));
+        btn.appendChild(createActionGraphic({ icon: key }));
+        btn.addEventListener('click', () => {
+          selectedIcon = key;
+          selectedGlyph = '';
+          syncIconPreview();
+          closePicker(true);
+        });
+        iconsGrid.appendChild(btn);
+      });
+    }
+
+    renderEmojiGrid('');
+    syncIconPreview();
+
+    if (iconBtn && pickerEl) {
+      iconBtn.addEventListener('click', () => {
+        const willOpen = pickerEl.hidden;
+        pickerEl.hidden = !willOpen;
+        iconBtn.setAttribute('aria-expanded', String(willOpen));
+        if (willOpen) {
+          selectPickerTab(selectedGlyph ? 'emoji' : 'icons');
+          syncIconPreview();
+          pickerEl.scrollIntoView({ block: 'nearest' });
+        }
+      });
+
+      const tabs = [tabIcons, tabEmoji].filter(Boolean);
+      tabs.forEach((tabEl, idx) => {
+        tabEl.addEventListener('click', () => selectPickerTab(tabEl === tabEmoji ? 'emoji' : 'icons'));
+        tabEl.addEventListener('keydown', (e) => {
+          let next = null;
+          if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+          else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+          else if (e.key === 'Home') next = 0;
+          else if (e.key === 'End') next = tabs.length - 1;
+          if (next !== null) {
+            e.preventDefault();
+            const target = tabs[next];
+            selectPickerTab(target === tabEmoji ? 'emoji' : 'icons');
+            target.focus({ preventScroll: true });
+          }
+        });
+      });
+
+      if (emojiInput) {
+        emojiInput.addEventListener('input', () => renderEmojiGrid(emojiInput.value));
+        emojiInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            if (emojiUseBtn && !emojiUseBtn.hidden && emojiUseBtn.dataset.customGlyph) {
+              selectedGlyph = emojiUseBtn.dataset.customGlyph;
+              syncIconPreview();
+              closePicker(true);
+            } else {
+              const firstBtn = emojiGroupsEl?.querySelector('.sp-picker-item');
+              if (firstBtn?.dataset.emoji) {
+                selectedGlyph = sanitizeGlyph(firstBtn.dataset.emoji);
+                syncIconPreview();
+                closePicker(true);
+              }
+            }
+          }
+        });
+      }
+
+      if (emojiUseBtn) {
+        emojiUseBtn.addEventListener('click', () => {
+          const customGlyph = emojiUseBtn.dataset.customGlyph;
+          if (!customGlyph) return;
+          selectedGlyph = customGlyph;
+          syncIconPreview();
+          closePicker(true);
+        });
+      }
+
+      document.addEventListener('click', (e) => {
+        if (pickerEl.hidden) return;
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+        const inside = path
+          ? path.includes(pickerEl) || path.includes(iconBtn)
+          : pickerEl.contains(e.target) || iconBtn.contains(e.target);
+        if (!inside) closePicker(false);
+      });
+
+      // Capture-phase Escape closes ONLY #sp-icon-picker without dismissing #places-settings-popover
+      document.addEventListener(
+        'keydown',
+        (e) => {
+          if (e.key === 'Escape' && !pickerEl.hidden) {
+            e.preventDefault();
+            e.stopPropagation();
+            closePicker(true);
+          }
+        },
+        true
+      );
+    }
+
     function renderRecordButtons() {
       if (!records) return;
       document.querySelectorAll('.sp-rec-actions[data-rec-letter]').forEach((container) => {
         const letter = container.dataset.recLetter;
         const rec = records[letter];
         if (!rec) return;
-        const copyWrap = container.querySelector('.copy-wrap');
-        if (copyWrap) copyWrap.remove();
         container.textContent = '';
 
         actions.forEach((action) => {
@@ -754,8 +1127,6 @@
           a.appendChild(createActionGraphic(action));
           container.appendChild(a);
         });
-
-        if (copyWrap) container.appendChild(copyWrap);
       });
     }
 
@@ -864,16 +1235,6 @@
       });
     }
 
-    if (iconSel) {
-      iconSel.textContent = '';
-      Object.entries(LOOKUP_ICONS).forEach(([key, spec]) => {
-        const opt = document.createElement('option');
-        opt.value = key;
-        opt.textContent = spec.name;
-        iconSel.appendChild(opt);
-      });
-    }
-
     const presetLookup = new Map();
     if (presetSel) {
       presetSel.textContent = '';
@@ -903,6 +1264,7 @@
 
       presetSel.addEventListener('change', () => {
         showError('');
+        closePicker(false);
         const val = presetSel.value;
         if (!val) return;
         if (val === '__custom__') {
@@ -910,16 +1272,18 @@
             labelInput.value = '';
             labelInput.focus();
           }
-          if (iconSel) iconSel.value = 'link';
-          if (glyphInput) glyphInput.value = '';
+          selectedIcon = 'link';
+          selectedGlyph = '';
+          syncIconPreview();
           if (urlInput) urlInput.value = '';
           return;
         }
         const preset = presetLookup.get(val);
         if (!preset) return;
         if (labelInput) labelInput.value = preset.label;
-        if (iconSel) iconSel.value = preset.icon;
-        if (glyphInput) glyphInput.value = '';
+        selectedIcon = preset.icon;
+        selectedGlyph = '';
+        syncIconPreview();
         if (urlInput) urlInput.value = preset.url;
       });
     }
@@ -947,8 +1311,8 @@
         }
         const entry = sanitizeAction({
           label,
-          icon: iconSel?.value || 'link',
-          glyph: glyphInput?.value || '',
+          icon: selectedIcon,
+          glyph: selectedGlyph,
           url: urlCheck.url,
         });
         if (!entry) {
@@ -957,10 +1321,17 @@
         }
         actions.push(entry);
         persistAndRender();
+        closePicker(false);
         if (presetSel) presetSel.value = '';
         if (labelInput) labelInput.value = '';
-        if (glyphInput) glyphInput.value = '';
         if (urlInput) urlInput.value = '';
+        selectedIcon = 'link';
+        selectedGlyph = '';
+        if (emojiInput) {
+          emojiInput.value = '';
+          renderEmojiGrid('');
+        }
+        syncIconPreview();
       });
     }
 
@@ -992,12 +1363,107 @@
 
   function initWorkspaceLayout() {
     const workspace = document.getElementById('sp-workspace');
+    const panel = workspace?.querySelector('.sp-panel');
     const splitter = document.getElementById('sp-splitter');
     const buttons = Array.from(document.querySelectorAll('[data-layout-mode]'));
+    const floatBtn = document.querySelector('[data-float-toggle]');
+    const metaBar = document.querySelector('.sp-meta-bar');
+    const floatGrip = document.querySelector('[data-float-grip]');
     if (!workspace) return;
 
+    const FLOAT_MARGIN = 8;
+    const MIN_FLOAT_HEIGHT = 210;
+
+    function minFloatWidth(layout) {
+      return layout === 'horizontal' ? 420 : 320;
+    }
+
+    function floatRectKey(layout) {
+      return `${STORAGE_FLOAT_RECT_PREFIX}${layout}`;
+    }
+
+    function loadFloatRect(layout) {
+      try {
+        const raw = localStorage.getItem(floatRectKey(layout));
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return null;
+        const { left, top, width, height } = parsed;
+        if (![left, top, width, height].every((v) => typeof v === 'number' && Number.isFinite(v))) {
+          return null;
+        }
+        return { left, top, width, height };
+      } catch {
+        return null;
+      }
+    }
+
+    function saveFloatRect(layout, rect) {
+      try {
+        localStorage.setItem(floatRectKey(layout), JSON.stringify(rect));
+      } catch {
+        // ignore
+      }
+    }
+
+    function clearPanelFloatStyles() {
+      delete workspace.dataset.floatCustom;
+      if (!panel) return;
+      panel.style.removeProperty('left');
+      panel.style.removeProperty('top');
+      panel.style.removeProperty('width');
+      panel.style.removeProperty('height');
+    }
+
+    function clampFloatRect(rect, layout, strictInside) {
+      const wsW = workspace.clientWidth;
+      const wsH = workspace.clientHeight;
+      if (wsW <= 0 || wsH <= 0) return rect;
+      const maxW = Math.max(200, wsW - FLOAT_MARGIN * 2);
+      const maxH = Math.max(160, wsH - FLOAT_MARGIN * 2);
+      const minW = Math.min(minFloatWidth(layout), maxW);
+      const minH = Math.min(MIN_FLOAT_HEIGHT, maxH);
+      const width = Math.round(Math.max(minW, Math.min(maxW, rect.width)));
+      const height = Math.round(Math.max(minH, Math.min(maxH, rect.height)));
+      let left;
+      let top;
+      if (strictInside) {
+        left = Math.round(Math.max(FLOAT_MARGIN, Math.min(wsW - FLOAT_MARGIN - width, rect.left)));
+        top = Math.round(Math.max(FLOAT_MARGIN, Math.min(wsH - FLOAT_MARGIN - height, rect.top)));
+      } else {
+        const minLeft = Math.min(FLOAT_MARGIN, 80 - width);
+        const maxLeft = Math.max(FLOAT_MARGIN, wsW - 80);
+        left = Math.round(Math.max(minLeft, Math.min(maxLeft, rect.left)));
+        top = Math.round(Math.max(FLOAT_MARGIN, Math.min(Math.max(FLOAT_MARGIN, wsH - 44), rect.top)));
+      }
+      return { left, top, width, height };
+    }
+
+    function applyFloatRect(rect, layout, strictInside) {
+      if (!panel || window.innerWidth <= 860) return null;
+      const clamped = clampFloatRect(rect, layout, strictInside);
+      workspace.dataset.floatCustom = 'true';
+      panel.style.left = `${clamped.left}px`;
+      panel.style.top = `${clamped.top}px`;
+      panel.style.width = `${clamped.width}px`;
+      panel.style.height = `${clamped.height}px`;
+      return clamped;
+    }
+
+    function syncFloatGeometry(layout) {
+      if (workspace.dataset.floating !== 'true' || window.innerWidth <= 860) {
+        clearPanelFloatStyles();
+        return;
+      }
+      const saved = loadFloatRect(layout);
+      if (saved) {
+        applyFloatRect(saved, layout, false);
+      } else {
+        clearPanelFloatStyles();
+      }
+    }
+
     function getSavedSplit(mode, allowUrl) {
-      if (mode === 'overlay') return null;
       if (allowUrl) {
         const urlSplit = parseFloat(SameplaceState.getParam('split'));
         if (!Number.isNaN(urlSplit) && urlSplit >= 20 && urlSplit <= 82) return urlSplit;
@@ -1012,83 +1478,332 @@
       return null;
     }
 
-    function applyLayout(mode, persist, allowUrlSplit) {
-      const clean = VALID_LAYOUTS.includes(mode) ? mode : 'horizontal';
-      const prev = workspace.dataset.layout;
+    function applyWorkspaceState(nextMode, nextFloating, persist, allowUrlSplit) {
+      const clean = VALID_LAYOUTS.includes(nextMode) ? nextMode : 'horizontal';
+      const floating = Boolean(nextFloating);
+      const prevLayout = workspace.dataset.layout;
+      const prevFloating = workspace.dataset.floating === 'true';
+
       workspace.dataset.layout = clean;
+      if (floating) workspace.dataset.floating = 'true';
+      else delete workspace.dataset.floating;
 
       let urlSplit = null;
-      if (clean === 'overlay') {
+      if (floating) {
         delete workspace.dataset.customSplit;
         workspace.style.removeProperty('--sp-split-size');
-      } else if (clean === 'horizontal') {
-        const saved = getSavedSplit('horizontal', allowUrlSplit);
-        if (saved !== null) {
-          workspace.dataset.customSplit = 'true';
-          workspace.style.setProperty('--sp-split-size', `${saved}%`);
-          urlSplit = Math.round(saved);
+        syncFloatGeometry(clean);
+      } else {
+        clearPanelFloatStyles();
+        if (clean === 'horizontal') {
+          const saved = getSavedSplit('horizontal', allowUrlSplit);
+          if (saved !== null) {
+            workspace.dataset.customSplit = 'true';
+            workspace.style.setProperty('--sp-split-size', `${saved}%`);
+            urlSplit = Math.round(saved);
+          } else {
+            delete workspace.dataset.customSplit;
+            workspace.style.removeProperty('--sp-split-size');
+          }
         } else {
           delete workspace.dataset.customSplit;
-          workspace.style.removeProperty('--sp-split-size');
+          const saved = getSavedSplit('vertical', allowUrlSplit);
+          const splitVal = saved !== null ? saved : DEFAULT_VERTICAL_SPLIT;
+          workspace.style.setProperty('--sp-split-size', `${splitVal}%`);
+          urlSplit = Math.abs(splitVal - DEFAULT_VERTICAL_SPLIT) < 0.5 ? null : Math.round(splitVal);
         }
-      } else {
-        delete workspace.dataset.customSplit;
-        const saved = getSavedSplit('vertical', allowUrlSplit);
-        const splitVal = saved !== null ? saved : DEFAULT_VERTICAL_SPLIT;
-        workspace.style.setProperty('--sp-split-size', `${splitVal}%`);
-        urlSplit = Math.abs(splitVal - DEFAULT_VERTICAL_SPLIT) < 0.5 ? null : Math.round(splitVal);
       }
 
       buttons.forEach((btn) => {
         btn.setAttribute('aria-pressed', String(btn.dataset.layoutMode === clean));
       });
+      if (floatBtn) {
+        floatBtn.setAttribute('aria-pressed', String(floating));
+        floatBtn.title = floating ? 'Dock comparison panel' : 'Float comparison panel over fullscreen map';
+      }
       if (persist) {
         try {
           localStorage.setItem(STORAGE_LAYOUT_KEY, clean);
+          if (floating) localStorage.setItem(STORAGE_FLOATING_KEY, '1');
+          else localStorage.removeItem(STORAGE_FLOATING_KEY);
         } catch {
           // ignore
         }
       }
-      SameplaceState.setParams({ view: clean, split: urlSplit });
+      SameplaceState.setParams({ view: clean, float: floating ? '1' : null, split: urlSplit });
       requestAnimationFrame(() => {
         window.SameplaceMap?.resize();
-        if (persist && prev !== clean) {
+        if (persist && (prevLayout !== clean || prevFloating !== floating)) {
           window.SameplaceMap?.recenter(false);
         }
       });
     }
 
+    // Resolve initial orientation + floating state (normalizing legacy ?view=overlay)
     const urlView = SameplaceState.getParam('view');
-    let initial = 'horizontal';
-    if (VALID_LAYOUTS.includes(urlView)) {
-      initial = urlView;
+    const urlFloat = SameplaceState.getParam('float');
+    let initialLayout = 'horizontal';
+    let initialFloating = false;
+
+    if (urlView === 'overlay') {
+      initialLayout = 'vertical';
+      initialFloating = true;
     } else {
-      try {
-        const stored = localStorage.getItem(STORAGE_LAYOUT_KEY);
-        if (VALID_LAYOUTS.includes(stored)) initial = stored;
-      } catch {
-        // ignore
+      if (VALID_LAYOUTS.includes(urlView)) {
+        initialLayout = urlView;
+      } else {
+        try {
+          const stored = localStorage.getItem(STORAGE_LAYOUT_KEY);
+          if (stored === 'overlay') {
+            initialLayout = 'vertical';
+            initialFloating = true;
+          } else if (VALID_LAYOUTS.includes(stored)) {
+            initialLayout = stored;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (urlFloat === '1') {
+        initialFloating = true;
+      } else if (urlFloat === null && !initialFloating) {
+        try {
+          initialFloating = localStorage.getItem(STORAGE_FLOATING_KEY) === '1';
+        } catch {
+          // ignore
+        }
       }
     }
-    applyLayout(initial, false, true);
+    applyWorkspaceState(initialLayout, initialFloating, false, true);
 
     buttons.forEach((btn) => {
-      btn.addEventListener('click', () => applyLayout(btn.dataset.layoutMode, true, false));
+      btn.addEventListener('click', () => {
+        applyWorkspaceState(btn.dataset.layoutMode, workspace.dataset.floating === 'true', true, false);
+      });
+    });
+
+    if (floatBtn) {
+      floatBtn.addEventListener('click', () => {
+        const curLayout = workspace.dataset.layout || 'horizontal';
+        const nextFloating = workspace.dataset.floating !== 'true';
+        applyWorkspaceState(curLayout, nextFloating, true, false);
+      });
+    }
+
+    // Keep floating window clamped on resize and cleanly toggle stacked fallback at 860px
+    window.addEventListener('resize', () => {
+      if (workspace.dataset.floating !== 'true') return;
+      if (window.innerWidth <= 860) {
+        clearPanelFloatStyles();
+        return;
+      }
+      if (workspace.dataset.floatCustom === 'true' && panel) {
+        const wsRect = workspace.getBoundingClientRect();
+        const pRect = panel.getBoundingClientRect();
+        applyFloatRect(
+          {
+            left: pRect.left - wsRect.left,
+            top: pRect.top - wsRect.top,
+            width: pRect.width,
+            height: pRect.height,
+          },
+          workspace.dataset.layout || 'horizontal',
+          false
+        );
+      }
     });
 
     const narrowMq = window.matchMedia('(max-width: 860px)');
     const onBreakpointChange = () => {
       const layout = workspace.dataset.layout || 'horizontal';
-      if (!narrowMq.matches && (layout === 'vertical' || layout === 'overlay')) {
-        applyLayout(layout, false, true);
+      const floating = workspace.dataset.floating === 'true';
+      if (narrowMq.matches) {
+        if (floating) clearPanelFloatStyles();
+      } else if (layout === 'vertical' || floating) {
+        applyWorkspaceState(layout, floating, false, true);
       }
       requestAnimationFrame(() => {
         window.SameplaceMap?.resize();
-        if (layout === 'overlay') window.SameplaceMap?.recenter(false);
+        if (floating) window.SameplaceMap?.recenter(false);
       });
     };
     if (typeof narrowMq.addEventListener === 'function') {
       narrowMq.addEventListener('change', onBreakpointChange);
+    }
+
+    function resetFloatRect() {
+      if (workspace.dataset.floating !== 'true' || window.innerWidth <= 860) return;
+      const layout = workspace.dataset.layout || 'horizontal';
+      try {
+        localStorage.removeItem(floatRectKey(layout));
+      } catch {
+        // ignore
+      }
+      clearPanelFloatStyles();
+      requestAnimationFrame(() => window.SameplaceMap?.recenter(false));
+    }
+
+    // Floating drag-to-move via .sp-meta-bar / .sp-float-grip
+    if (metaBar && panel) {
+      let moving = false;
+      let moveDragged = false;
+      let startX = 0;
+      let startY = 0;
+      let startRect = null;
+      let latestRect = null;
+
+      metaBar.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0) return;
+        if (workspace.dataset.floating !== 'true' || window.innerWidth <= 860) return;
+        if (e.target.closest('button, a, input, select, textarea, label')) return;
+        const wsRect = workspace.getBoundingClientRect();
+        const pRect = panel.getBoundingClientRect();
+        moving = true;
+        moveDragged = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        startRect = {
+          left: pRect.left - wsRect.left,
+          top: pRect.top - wsRect.top,
+          width: pRect.width,
+          height: pRect.height,
+        };
+        latestRect = startRect;
+        workspace.classList.add('is-floating-dragging');
+        metaBar.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+
+      metaBar.addEventListener('pointermove', (e) => {
+        if (!moving || !startRect) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!moveDragged && Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+        moveDragged = true;
+        latestRect = applyFloatRect(
+          {
+            left: startRect.left + dx,
+            top: startRect.top + dy,
+            width: startRect.width,
+            height: startRect.height,
+          },
+          workspace.dataset.layout || 'horizontal',
+          false
+        );
+      });
+
+      function stopMove(e) {
+        if (!moving) return;
+        moving = false;
+        workspace.classList.remove('is-floating-dragging');
+        if (e?.pointerId != null && metaBar.hasPointerCapture(e.pointerId)) {
+          metaBar.releasePointerCapture(e.pointerId);
+        }
+        if (moveDragged && latestRect) {
+          saveFloatRect(workspace.dataset.layout || 'horizontal', latestRect);
+        }
+        moveDragged = false;
+        startRect = null;
+        latestRect = null;
+      }
+
+      metaBar.addEventListener('pointerup', stopMove);
+      metaBar.addEventListener('pointercancel', stopMove);
+      metaBar.addEventListener('dblclick', (e) => {
+        if (e.target.closest('button, a, input, select, textarea, label')) return;
+        resetFloatRect();
+      });
+    }
+
+    if (floatGrip) {
+      floatGrip.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        resetFloatRect();
+      });
+    }
+
+    // Floating 8-way pointer-capture resizing
+    if (panel) {
+      panel.querySelectorAll('[data-resize-dir]').forEach((handle) => {
+        const dir = handle.dataset.resizeDir || '';
+        let resizing = false;
+        let resizeMoved = false;
+        let startX = 0;
+        let startY = 0;
+        let startRect = null;
+        let latestRect = null;
+
+        handle.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          if (workspace.dataset.floating !== 'true' || window.innerWidth <= 860) return;
+          const wsRect = workspace.getBoundingClientRect();
+          const pRect = panel.getBoundingClientRect();
+          resizing = true;
+          resizeMoved = false;
+          startX = e.clientX;
+          startY = e.clientY;
+          startRect = {
+            left: pRect.left - wsRect.left,
+            top: pRect.top - wsRect.top,
+            width: pRect.width,
+            height: pRect.height,
+          };
+          latestRect = startRect;
+          handle.setPointerCapture(e.pointerId);
+          e.preventDefault();
+          e.stopPropagation();
+        });
+
+        handle.addEventListener('pointermove', (e) => {
+          if (!resizing || !startRect) return;
+          const dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+          resizeMoved = true;
+          const layout = workspace.dataset.layout || 'horizontal';
+          const wsW = workspace.clientWidth;
+          const wsH = workspace.clientHeight;
+          const minW = Math.min(minFloatWidth(layout), Math.max(200, wsW - FLOAT_MARGIN * 2));
+          const minH = Math.min(MIN_FLOAT_HEIGHT, Math.max(160, wsH - FLOAT_MARGIN * 2));
+
+          let { left, top, width, height } = startRect;
+          const rightEdge = startRect.left + startRect.width;
+          const bottomEdge = startRect.top + startRect.height;
+
+          if (dir.includes('e')) {
+            width = Math.max(minW, Math.min(wsW - FLOAT_MARGIN - left, startRect.width + dx));
+          }
+          if (dir.includes('w')) {
+            left = Math.max(FLOAT_MARGIN, Math.min(rightEdge - minW, startRect.left + dx));
+            width = rightEdge - left;
+          }
+          if (dir.includes('s')) {
+            height = Math.max(minH, Math.min(wsH - FLOAT_MARGIN - top, startRect.height + dy));
+          }
+          if (dir.includes('n')) {
+            top = Math.max(FLOAT_MARGIN, Math.min(bottomEdge - minH, startRect.top + dy));
+            height = bottomEdge - top;
+          }
+
+          latestRect = applyFloatRect({ left, top, width, height }, layout, true);
+        });
+
+        function stopResize(e) {
+          if (!resizing) return;
+          resizing = false;
+          if (e?.pointerId != null && handle.hasPointerCapture(e.pointerId)) {
+            handle.releasePointerCapture(e.pointerId);
+          }
+          if (resizeMoved && latestRect) {
+            saveFloatRect(workspace.dataset.layout || 'horizontal', latestRect);
+          }
+          resizeMoved = false;
+          startRect = null;
+          latestRect = null;
+        }
+
+        handle.addEventListener('pointerup', stopResize);
+        handle.addEventListener('pointercancel', stopResize);
+      });
     }
 
     if (splitter) {
@@ -1107,7 +1822,10 @@
         if (!dragging) return;
         moved = true;
         const rect = workspace.getBoundingClientRect();
-        const isVertical = workspace.dataset.layout === 'vertical' && window.innerWidth > 860;
+        const isVertical =
+          workspace.dataset.layout === 'vertical' &&
+          workspace.dataset.floating !== 'true' &&
+          window.innerWidth > 860;
         const ratio = isVertical
           ? ((e.clientX - rect.left) / rect.width) * 100
           : ((e.clientY - rect.top) / rect.height) * 100;
@@ -1126,7 +1844,8 @@
         }
         if (moved) {
           const layout = workspace.dataset.layout || 'horizontal';
-          const isTransientNarrow = layout === 'overlay' || (layout === 'vertical' && window.innerWidth <= 860);
+          const floating = workspace.dataset.floating === 'true';
+          const isTransientNarrow = floating || (layout === 'vertical' && window.innerWidth <= 860);
           const current = parseFloat(workspace.style.getPropertyValue('--sp-split-size'));
           if (!isTransientNarrow && !Number.isNaN(current)) {
             const key = layout === 'vertical' ? STORAGE_SPLIT_V_KEY : STORAGE_SPLIT_H_KEY;
@@ -1146,7 +1865,8 @@
       splitter.addEventListener('pointercancel', stopDrag);
       splitter.addEventListener('dblclick', () => {
         const layout = workspace.dataset.layout || 'horizontal';
-        const isTransientNarrow = layout === 'overlay' || (layout === 'vertical' && window.innerWidth <= 860);
+        const floating = workspace.dataset.floating === 'true';
+        const isTransientNarrow = floating || (layout === 'vertical' && window.innerWidth <= 860);
         if (isTransientNarrow) {
           delete workspace.dataset.customSplit;
           workspace.style.removeProperty('--sp-split-size');

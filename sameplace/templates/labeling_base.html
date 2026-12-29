@@ -132,6 +132,14 @@
 
     <main class="sp-panel">
       {% block places_panel %}{% endblock %}
+      <div class="sp-resize-handle sp-resize-n" data-resize-dir="n" aria-hidden="true"></div>
+      <div class="sp-resize-handle sp-resize-s" data-resize-dir="s" aria-hidden="true"></div>
+      <div class="sp-resize-handle sp-resize-e" data-resize-dir="e" aria-hidden="true"></div>
+      <div class="sp-resize-handle sp-resize-w" data-resize-dir="w" aria-hidden="true"></div>
+      <div class="sp-resize-handle sp-resize-nw" data-resize-dir="nw" aria-hidden="true"></div>
+      <div class="sp-resize-handle sp-resize-ne" data-resize-dir="ne" aria-hidden="true"></div>
+      <div class="sp-resize-handle sp-resize-sw" data-resize-dir="sw" aria-hidden="true"></div>
+      <div class="sp-resize-handle sp-resize-se" data-resize-dir="se" aria-hidden="true"></div>
     </main>
   </div>
 </div>
@@ -218,19 +226,46 @@
         <select id="sp-lookup-preset" class="sp-select sp-setting-select" aria-label="Add button preset"></select>
 
         <div class="sp-lookup-row">
+          <button type="button"
+                  id="sp-lookup-icon-btn"
+                  class="sp-icon-picker-trigger"
+                  aria-haspopup="dialog"
+                  aria-expanded="false"
+                  aria-controls="sp-icon-picker"
+                  title="Choose icon or emoji"
+                  aria-label="Choose icon or emoji">
+            <span id="sp-lookup-icon-preview" class="sp-icon-picker-preview" aria-hidden="true"></span>
+            <svg class="sp-icon-picker-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
           <input type="text"
                  id="sp-lookup-label"
                  class="sp-input sp-lookup-input"
                  placeholder="Label"
                  maxlength="40"
                  aria-label="Button label" />
-          <select id="sp-lookup-icon" class="sp-select sp-setting-select sp-lookup-icon-select" aria-label="Button icon"></select>
-          <input type="text"
-                 id="sp-lookup-glyph"
-                 class="sp-input sp-lookup-input sp-lookup-glyph-input"
-                 placeholder="or 🗺"
-                 maxlength="8"
-                 aria-label="Optional custom glyph or emoji" />
+        </div>
+
+        <div id="sp-icon-picker" class="sp-icon-picker" role="dialog" aria-label="Choose icon or emoji" hidden>
+          <div class="sp-picker-tabs" role="tablist" aria-label="Icon type">
+            <button type="button" id="sp-picker-tab-icons" class="sp-picker-tab" role="tab" aria-selected="true" aria-controls="sp-picker-panel-icons" tabindex="0">Icons</button>
+            <button type="button" id="sp-picker-tab-emoji" class="sp-picker-tab" role="tab" aria-selected="false" aria-controls="sp-picker-panel-emoji" tabindex="-1">Emoji</button>
+          </div>
+          <div id="sp-picker-panel-icons" class="sp-picker-panel" role="tabpanel" aria-labelledby="sp-picker-tab-icons">
+            <div id="sp-picker-icons-grid" class="sp-picker-grid"></div>
+          </div>
+          <div id="sp-picker-panel-emoji" class="sp-picker-panel" role="tabpanel" aria-labelledby="sp-picker-tab-emoji" hidden>
+            <div class="sp-emoji-search-row">
+              <input type="text"
+                     id="sp-emoji-input"
+                     class="sp-input sp-lookup-input sp-emoji-input"
+                     placeholder="Search or type/paste any emoji…"
+                     aria-label="Search or type/paste any emoji" />
+              <button type="button" id="sp-emoji-use-btn" class="sp-mini-btn sp-mini-btn-primary" hidden>Use</button>
+            </div>
+            <div id="sp-picker-emoji-groups" class="sp-emoji-groups"></div>
+          </div>
         </div>
 
         <div class="sp-lookup-url-row">

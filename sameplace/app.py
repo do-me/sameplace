@@ -568,13 +568,18 @@ def _format_notes(notes: dict) -> str:
 
 
 def _ui_state_params(mapping) -> Dict[str, str]:
-    """Extract persisted UI query params (view, style, split) if present and valid."""
+    """Extract persisted UI query params (view, float, style, split) if present and valid."""
     if not mapping:
         return {}
     out = {}
     view = (mapping.get("view") or "").strip()
-    if view in ("horizontal", "vertical", "overlay"):
+    if view in ("horizontal", "vertical"):
         out["view"] = view
+    elif view == "overlay":
+        out["view"] = "vertical"
+        out["float"] = "1"
+    if (mapping.get("float") or "").strip() == "1":
+        out["float"] = "1"
     style = (mapping.get("style") or "").strip()
     if style and len(style) <= 500:
         out["style"] = style

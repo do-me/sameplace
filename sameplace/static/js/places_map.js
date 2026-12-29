@@ -318,21 +318,35 @@
 
     function fitToPair(animate) {
       const ws = document.getElementById('sp-workspace');
-      const isOverlay = interactive && ws?.dataset.layout === 'overlay' && window.innerWidth > 860;
+      const isDefaultFloating =
+        interactive &&
+        ws?.dataset.floating === 'true' &&
+        ws?.dataset.floatCustom !== 'true' &&
+        window.innerWidth > 860;
+      const layout = ws?.dataset.layout === 'vertical' ? 'vertical' : 'horizontal';
+      const panelRect = isDefaultFloating ? document.querySelector('.sp-panel')?.getBoundingClientRect() : null;
+
       let rightPad = 68;
-      if (isOverlay) {
-        const panelW = document.querySelector('.sp-panel')?.getBoundingClientRect().width || 0;
-        rightPad = Math.max(68, Math.min(Math.round(panelW + 40), Math.round(container.clientWidth * 0.65)));
+      let bottomPad = 72;
+      let jumpPad = { top: 0, bottom: 0, left: 0, right: 0 };
+
+      if (isDefaultFloating && panelRect) {
+        if (layout === 'vertical') {
+          rightPad = Math.max(68, Math.min(Math.round(panelRect.width + 40), Math.round(container.clientWidth * 0.65)));
+          jumpPad = { top: 24, bottom: 24, left: 24, right: rightPad };
+        } else {
+          bottomPad = Math.max(72, Math.min(Math.round(panelRect.height + 44), Math.round(container.clientHeight * 0.62)));
+          jumpPad = { top: 24, bottom: bottomPad, left: 24, right: 24 };
+        }
       }
+
       if (distM < 15) {
         map.jumpTo({
           center: [midLon, midLat],
           zoom: 18,
           pitch: 0,
           bearing: 0,
-          padding: isOverlay
-            ? { top: 24, bottom: 24, left: 24, right: rightPad }
-            : { top: 0, bottom: 0, left: 0, right: 0 },
+          padding: jumpPad,
         });
         return;
       }
@@ -341,7 +355,7 @@
         [Math.max(cfg.a.lon, cfg.b.lon), Math.max(cfg.a.lat, cfg.b.lat)]
       );
       map.fitBounds(bounds, {
-        padding: interactive ? { top: 60, bottom: 72, left: 68, right: rightPad } : 34,
+        padding: interactive ? { top: 60, bottom: bottomPad, left: 68, right: rightPad } : 34,
         maxZoom: 18.5,
         duration: animate ? 350 : 0,
       });
