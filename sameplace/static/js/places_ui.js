@@ -756,8 +756,12 @@
     if (!/^https?:\/\//i.test(trimmed) || LOOKUP_TEMPLATE_DISALLOWED_RE.test(trimmed)) {
       return { ok: false, error: 'URL template must start with https:// or http:// with no tabs or newlines.' };
     }
-    const authority = trimmed.replace(/^https?:\/\//i, '').split(/[/?#\\]/, 1)[0];
-    if (!authority || /[{} ]/.test(authority)) {
+    const head = trimmed.replace(/^https?:\/\//i, '').split(/[?#]/, 1)[0];
+    if (head.includes('\\')) {
+      return { ok: false, error: 'Backslashes are not allowed in the URL host or path.' };
+    }
+    const authority = head.split('/', 1)[0];
+    if (!authority || /[{} "\\]/.test(authority)) {
       return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname (no spaces).' };
     }
     const tokenMatches = trimmed.matchAll(/\{([^}]*)\}/g);
@@ -877,30 +881,39 @@
     if (!rec) return null;
     let totalTokens = 0;
     let nonEmptyTokens = 0;
-    let emptyTokens = 0;
     let resolved = template.replace(/\{([a-z_]+)\}/gi, (match, rawKey) => {
       const key = rawKey.toLowerCase();
       if (!ALLOWED_LOOKUP_PLACEHOLDERS.has(key)) return match;
       totalTokens += 1;
       const val = String(rec[key] ?? '').trim();
-      if (!val) {
-        emptyTokens += 1;
-        return '';
-      }
+      if (!val) return '\u0000';
       nonEmptyTokens += 1;
       return encodeURIComponent(val);
     });
     if (totalTokens > 0 && nonEmptyTokens === 0) return null;
-    if (emptyTokens > 0) {
-      resolved = resolved.replace(/""/g, '');
+    if (resolved.includes('\u0000')) {
+      resolved = resolved
+        .replace(/"([^"]*)"/g, (match, inner) => {
+          if (!inner.includes('\u0000')) return match;
+          const cleaned = inner.replace(/\u0000/g, '').replace(/ {2,}/g, ' ').trim();
+          return cleaned ? `"${cleaned}"` : '';
+        })
+        .replace(/\u0000/g, '');
     }
-    resolved = resolved
+    const splitIdx = resolved.search(/[?#]/);
+    const rawHead = splitIdx === -1 ? resolved : resolved.slice(0, splitIdx);
+    const rawTail = splitIdx === -1 ? '' : resolved.slice(splitIdx);
+    const head = rawHead
+      .replace(/ {2,}/g, ' ')
+      .replace(/ +(\/)/g, '$1')
+      .replace(/(\/) +/g, '$1')
+      .trimEnd();
+    const tail = rawTail
       .replace(/ {2,}/g, ' ')
       .replace(/ +([?&#=])/g, '$1')
       .replace(/([?&#=]) +/g, '$1')
-      .trim()
-      .replace(/ /g, '%20')
-      .replace(/"/g, '%22');
+      .trim();
+    resolved = `${head}${tail}`.replace(/ /g, '%20').replace(/"/g, '%22');
     if (!isSafeHttpUrl(resolved)) return null;
     return resolved;
   }
@@ -1518,10 +1531,12 @@
           const before = val.slice(0, start);
           const after = val.slice(end);
           const prevChar = before.slice(-1);
+          const nextChar = after.slice(0, 1);
           const needsSpace = Boolean(prevChar) && /[}a-z0-9]/i.test(prevChar);
-          const inserted = (needsSpace ? ' ' : '') + token;
+          const needsTrailingSpace = Boolean(nextChar) && /[{a-z0-9]/i.test(nextChar);
+          const inserted = (needsSpace ? ' ' : '') + token + (needsTrailingSpace ? ' ' : '');
           urlInput.value = before + inserted + after;
-          const caret = start + inserted.length;
+          const caret = start + (needsSpace ? 1 : 0) + token.length;
           urlInput.focus({ preventScroll: true });
           urlInput.setSelectionRange(caret, caret);
           showError('');
