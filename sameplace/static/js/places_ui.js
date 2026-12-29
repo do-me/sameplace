@@ -259,8 +259,12 @@
     });
 
     document.addEventListener('click', (e) => {
+      const path = typeof e.composedPath === 'function' ? e.composedPath() : null;
       pairs.forEach(({ trigger, target }) => {
-        if (!target.contains(e.target) && !trigger.contains(e.target)) {
+        const inside = path
+          ? path.includes(target) || path.includes(trigger)
+          : target.contains(e.target) || trigger.contains(e.target);
+        if (!inside) {
           target.classList.remove(':popover-open');
         }
       });
@@ -283,31 +287,9 @@
   }
 
   function computeMatchInk(hex) {
-    if (typeof window.__sameplaceMatchInk === 'function') {
-      return window.__sameplaceMatchInk(hex);
-    }
-    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-    if (!m || hex.toLowerCase() === DEFAULT_MATCH_COLOR) return DEFAULT_MATCH_INK;
-    const [r, g, b] = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
-    const lin = (c) => {
-      const s = c / 255;
-      return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-    };
-    const lum = (t) => 0.2126 * lin(r * t) + 0.7152 * lin(g * t) + 0.0722 * lin(b * t);
-    const maxL = (0.9301 + 0.05) / 4.8 - 0.05;
-    let lo = 0;
-    let hi = 1;
-    if (lum(1) > maxL) {
-      for (let i = 0; i < 16; i += 1) {
-        const mid = (lo + hi) / 2;
-        if (lum(mid) > maxL) hi = mid;
-        else lo = mid;
-      }
-    } else {
-      lo = 1;
-    }
-    const h = (c) => Math.max(0, Math.min(255, Math.floor(c * lo))).toString(16).padStart(2, '0');
-    return `#${h(r)}${h(g)}${h(b)}`;
+    return typeof window.__sameplaceMatchInk === 'function'
+      ? window.__sameplaceMatchInk(hex)
+      : DEFAULT_MATCH_INK;
   }
 
   function initHighlightMatches() {
@@ -519,21 +501,14 @@
     },
   };
 
-  const DEFAULT_LOOKUP_ACTIONS = [
-    { label: 'Google Maps', icon: 'pin', url: 'https://www.google.com/maps/search/?api=1&query={query}' },
-    { label: 'Web Search', icon: 'search', url: 'https://www.google.com/search?q={web_query}' },
-    { label: 'Street View', icon: 'streetview', url: 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint={lat},{lon}' },
-    { label: 'Translate', icon: 'translate', url: 'https://translate.google.com/?sl=auto&tl=en&text={name}' },
-  ];
-
   const LOOKUP_PRESET_GROUPS = [
     {
       group: 'Maps',
       items: [
         { label: 'Google Maps', icon: 'pin', url: 'https://www.google.com/maps/search/?api=1&query={query}' },
         { label: 'OpenStreetMap', icon: 'pin', url: 'https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=18/{lat}/{lon}' },
-        { label: 'Apple Maps', icon: 'pin', url: 'https://maps.apple.com/?ll={lat},{lon}&q={name}' },
-        { label: 'Bing Maps', icon: 'pin', url: 'https://www.bing.com/maps?cp={lat}~{lon}&lvl=18&q={name}' },
+        { label: 'Apple Maps', icon: 'pin', url: 'https://maps.apple.com/?ll={lat},{lon}&q={query}' },
+        { label: 'Bing Maps', icon: 'pin', url: 'https://www.bing.com/maps?cp={lat}~{lon}&lvl=18&q={query}' },
       ],
     },
     {
@@ -563,21 +538,73 @@
     },
   ];
 
-  const REQUIRED_LOOKUP_PLACEHOLDERS = ['name', 'web_query', 'phone', 'email', 'website', 'brand'];
+  const DEFAULT_LOOKUP_ACTIONS = [
+    LOOKUP_PRESET_GROUPS[0].items[0],
+    { ...LOOKUP_PRESET_GROUPS[1].items[0], label: 'Web Search' },
+    { ...LOOKUP_PRESET_GROUPS[2].items[0], label: 'Street View' },
+    { ...LOOKUP_PRESET_GROUPS[3].items[0], label: 'Translate' },
+  ];
+
+  const ALLOWED_LOOKUP_PLACEHOLDERS = new Set([
+    'name', 'address', 'query', 'web_query', 'lat', 'lon',
+    'phone', 'email', 'website', 'brand', 'provider', 'id',
+  ]);
+  const REQUIRED_LOOKUP_PLACEHOLDERS = new Set(['name', 'web_query', 'phone', 'email', 'website', 'brand']);
+  const LOOKUP_URL_CHARS_RE = /^https?:\/\/[^\s\u0000-\u001f\u007f]+$/i;
+  const glyphSegmenter =
+    typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+      ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+      : null;
 
   function sanitizeGlyph(raw) {
-    return Array.from(String(raw || '').trim()).slice(0, 2).join('');
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    if (glyphSegmenter) {
+      return Array.from(glyphSegmenter.segment(trimmed), (s) => s.segment).slice(0, 2).join('');
+    }
+    return Array.from(trimmed).slice(0, 2).join('');
   }
 
-  function isValidLookupUrl(raw) {
-    const trimmed = String(raw || '').trim();
-    if (!/^https?:\/\/\S+/i.test(trimmed)) return false;
+  function isSafeHttpUrl(raw) {
+    if (!LOOKUP_URL_CHARS_RE.test(raw)) return false;
     try {
-      const probe = new URL(trimmed.replace(/\{[a-z_]+\}/g, 'x'));
-      return (probe.protocol === 'http:' || probe.protocol === 'https:') && Boolean(probe.hostname);
+      const parsed = new URL(raw);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
     } catch {
       return false;
     }
+  }
+
+  function validateLookupUrl(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!LOOKUP_URL_CHARS_RE.test(trimmed)) {
+      return { ok: false, error: 'URL template must start with https:// or http:// with no spaces.' };
+    }
+    const authority = trimmed.replace(/^https?:\/\//i, '').split(/[/?#]/, 1)[0];
+    if (!authority || /[{}]/.test(authority)) {
+      return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname.' };
+    }
+    const tokenMatches = trimmed.matchAll(/\{([^}]*)\}/g);
+    for (const match of tokenMatches) {
+      const key = match[1].toLowerCase();
+      if (!ALLOWED_LOOKUP_PLACEHOLDERS.has(key)) {
+        return { ok: false, error: `Unknown placeholder {${match[1]}}.` };
+      }
+    }
+    const probed = trimmed.replace(/\{([a-z_]+)\}/gi, (_, k) => {
+      const key = k.toLowerCase();
+      if (key === 'lat' || key === 'lon') return '1.0';
+      if (key === 'website') return 'https%3A%2F%2Fexample.com';
+      return 'a%20b';
+    });
+    if (!isSafeHttpUrl(probed)) {
+      return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname.' };
+    }
+    return { ok: true, url: trimmed };
+  }
+
+  function isValidLookupUrl(raw) {
+    return validateLookupUrl(raw).ok;
   }
 
   function sanitizeAction(raw) {
@@ -647,14 +674,19 @@
 
   function resolveLookupUrl(template, rec) {
     if (!rec) return null;
-    for (const req of REQUIRED_LOOKUP_PLACEHOLDERS) {
-      if (template.includes(`{${req}}`) && !rec[req]) return null;
-    }
-    const resolved = template.replace(/\{([a-z_]+)\}/g, (match, key) => {
-      if (!Object.prototype.hasOwnProperty.call(rec, key)) return match;
-      return encodeURIComponent(String(rec[key] ?? ''));
+    let missingRequired = false;
+    const resolved = template.replace(/\{([a-z_]+)\}/gi, (match, rawKey) => {
+      const key = rawKey.toLowerCase();
+      if (!ALLOWED_LOOKUP_PLACEHOLDERS.has(key)) return match;
+      const val = rec[key];
+      if (REQUIRED_LOOKUP_PLACEHOLDERS.has(key) && !val) {
+        missingRequired = true;
+        return '';
+      }
+      return encodeURIComponent(String(val ?? ''));
     });
-    return /^https?:\/\/\S+/i.test(resolved) ? resolved : null;
+    if (missingRequired || !isSafeHttpUrl(resolved)) return null;
+    return resolved;
   }
 
   function initLookupActions() {
@@ -738,6 +770,37 @@
       renderRecordButtons();
     }
 
+    function makeMiniBtn(text, title, ariaLabel, role, disabled, onClick) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sp-mini-btn';
+      btn.dataset.btnRole = role;
+      btn.textContent = text;
+      btn.disabled = disabled;
+      btn.title = title;
+      btn.setAttribute('aria-label', ariaLabel);
+      btn.addEventListener('click', onClick);
+      return btn;
+    }
+
+    function restoreListFocus(targetIdx, preferredRole) {
+      if (!listEl) return;
+      const rows = listEl.querySelectorAll('.sp-lookup-item');
+      if (!rows.length) {
+        (presetSel || resetBtn)?.focus({ preventScroll: true });
+        return;
+      }
+      const row = rows[Math.max(0, Math.min(rows.length - 1, targetIdx))];
+      const order = [preferredRole, 'up', 'down', 'del'];
+      for (const role of order) {
+        const candidate = row.querySelector(`button[data-btn-role="${role}"]:not(:disabled)`);
+        if (candidate) {
+          candidate.focus({ preventScroll: true });
+          return;
+        }
+      }
+    }
+
     function renderSettingsList() {
       if (!listEl) return;
       listEl.textContent = '';
@@ -772,46 +835,27 @@
 
         const ctrls = document.createElement('div');
         ctrls.className = 'sp-lookup-item-controls';
+        ctrls.append(
+          makeMiniBtn('↑', 'Move up', `Move ${action.label} up`, 'up', idx === 0, () => {
+            if (idx === 0) return;
+            [actions[idx - 1], actions[idx]] = [actions[idx], actions[idx - 1]];
+            persistAndRender();
+            restoreListFocus(idx - 1, 'up');
+          }),
+          makeMiniBtn('↓', 'Move down', `Move ${action.label} down`, 'down', idx === actions.length - 1, () => {
+            if (idx >= actions.length - 1) return;
+            [actions[idx + 1], actions[idx]] = [actions[idx], actions[idx + 1]];
+            persistAndRender();
+            restoreListFocus(idx + 1, 'down');
+          }),
+          makeMiniBtn('×', 'Remove', `Remove ${action.label}`, 'del', false, () => {
+            actions.splice(idx, 1);
+            showError('');
+            persistAndRender();
+            restoreListFocus(idx, 'del');
+          })
+        );
 
-        const upBtn = document.createElement('button');
-        upBtn.type = 'button';
-        upBtn.className = 'sp-mini-btn';
-        upBtn.textContent = '↑';
-        upBtn.disabled = idx === 0;
-        upBtn.setAttribute('aria-label', `Move ${action.label} up`);
-        upBtn.title = 'Move up';
-        upBtn.addEventListener('click', () => {
-          if (idx === 0) return;
-          [actions[idx - 1], actions[idx]] = [actions[idx], actions[idx - 1]];
-          persistAndRender();
-        });
-
-        const downBtn = document.createElement('button');
-        downBtn.type = 'button';
-        downBtn.className = 'sp-mini-btn';
-        downBtn.textContent = '↓';
-        downBtn.disabled = idx === actions.length - 1;
-        downBtn.setAttribute('aria-label', `Move ${action.label} down`);
-        downBtn.title = 'Move down';
-        downBtn.addEventListener('click', () => {
-          if (idx >= actions.length - 1) return;
-          [actions[idx + 1], actions[idx]] = [actions[idx], actions[idx + 1]];
-          persistAndRender();
-        });
-
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.className = 'sp-mini-btn';
-        delBtn.textContent = '×';
-        delBtn.setAttribute('aria-label', `Remove ${action.label}`);
-        delBtn.title = 'Remove';
-        delBtn.addEventListener('click', () => {
-          actions.splice(idx, 1);
-          showError('');
-          persistAndRender();
-        });
-
-        ctrls.append(upBtn, downBtn, delBtn);
         li.append(iconBox, info, ctrls);
         listEl.appendChild(li);
       });
@@ -892,8 +936,9 @@
           labelInput?.focus();
           return;
         }
-        if (!isValidLookupUrl(url)) {
-          showError('URL template must start with https:// or http://', urlInput);
+        const urlCheck = validateLookupUrl(url);
+        if (!urlCheck.ok) {
+          showError(urlCheck.error, urlInput);
           urlInput?.focus();
           return;
         }
@@ -901,7 +946,7 @@
           label,
           icon: iconSel?.value || 'link',
           glyph: glyphInput?.value || '',
-          url,
+          url: urlCheck.url,
         });
         if (!entry) {
           showError('Invalid lookup button configuration.', urlInput);
@@ -921,6 +966,7 @@
         actions = cloneDefaults();
         showError('');
         persistAndRender();
+        presetSel?.focus({ preventScroll: true });
       });
     }
 
@@ -1027,6 +1073,21 @@
       btn.addEventListener('click', () => applyLayout(btn.dataset.layoutMode, true, false));
     });
 
+    const narrowMq = window.matchMedia('(max-width: 860px)');
+    const onBreakpointChange = () => {
+      const layout = workspace.dataset.layout || 'horizontal';
+      if (!narrowMq.matches && (layout === 'vertical' || layout === 'overlay')) {
+        applyLayout(layout, false, false);
+      }
+      requestAnimationFrame(() => {
+        window.SameplaceMap?.resize();
+        if (layout === 'overlay') window.SameplaceMap?.recenter(false);
+      });
+    };
+    if (typeof narrowMq.addEventListener === 'function') {
+      narrowMq.addEventListener('change', onBreakpointChange);
+    }
+
     if (splitter) {
       let dragging = false;
       let moved = false;
@@ -1061,10 +1122,11 @@
           splitter.releasePointerCapture(e.pointerId);
         }
         if (moved) {
+          const layout = workspace.dataset.layout || 'horizontal';
+          const isTransientNarrow = layout === 'overlay' || (layout === 'vertical' && window.innerWidth <= 860);
           const current = parseFloat(workspace.style.getPropertyValue('--sp-split-size'));
-          if (!Number.isNaN(current)) {
-            const mode = workspace.dataset.layout === 'vertical' ? 'vertical' : 'horizontal';
-            const key = mode === 'vertical' ? STORAGE_SPLIT_V_KEY : STORAGE_SPLIT_H_KEY;
+          if (!isTransientNarrow && !Number.isNaN(current)) {
+            const key = layout === 'vertical' ? STORAGE_SPLIT_V_KEY : STORAGE_SPLIT_H_KEY;
             try {
               localStorage.setItem(key, current.toFixed(1));
             } catch {
@@ -1080,8 +1142,12 @@
       splitter.addEventListener('pointerup', stopDrag);
       splitter.addEventListener('pointercancel', stopDrag);
       splitter.addEventListener('dblclick', () => {
-        const mode = workspace.dataset.layout === 'vertical' ? 'vertical' : 'horizontal';
-        if (mode === 'horizontal') {
+        const layout = workspace.dataset.layout || 'horizontal';
+        const isTransientNarrow = layout === 'overlay' || (layout === 'vertical' && window.innerWidth <= 860);
+        if (isTransientNarrow) {
+          delete workspace.dataset.customSplit;
+          workspace.style.removeProperty('--sp-split-size');
+        } else if (layout === 'horizontal') {
           delete workspace.dataset.customSplit;
           workspace.style.removeProperty('--sp-split-size');
           try {
@@ -1089,6 +1155,7 @@
           } catch {
             // ignore
           }
+          SameplaceState.setParams({ split: null });
         } else {
           workspace.style.setProperty('--sp-split-size', `${DEFAULT_VERTICAL_SPLIT}%`);
           try {
@@ -1096,8 +1163,8 @@
           } catch {
             // ignore
           }
+          SameplaceState.setParams({ split: null });
         }
-        SameplaceState.setParams({ split: null });
         requestAnimationFrame(() => window.SameplaceMap?.resize());
       });
     }
@@ -1122,8 +1189,8 @@
     toggleSatellite() {
       window.SameplaceMap?.toggleSatellite();
     },
-    recenterMap() {
-      window.SameplaceMap?.recenter();
+    recenterMap(animate = true) {
+      window.SameplaceMap?.recenter(animate);
     },
     openMapsFor(recordIndex) {
       const layout = document.getElementById('sp-workspace')?.dataset.layout || 'horizontal';

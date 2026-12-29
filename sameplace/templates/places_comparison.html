@@ -23,7 +23,6 @@
 {% macro lookup_actions(letter, record_num, target_id, rec, maps_q, web_q, coords) %}
 <div class="sp-rec-actions" role="group" data-rec-letter="{{ letter }}" data-rec-num="{{ record_num }}" aria-label="Lookup tools for Record {{ letter }}">
   <a class="sp-icon-link"
-     data-gmaps-record="{{ record_num }}"
      href="https://www.google.com/maps/search/?api=1&amp;query={{ maps_q | urlencode }}"
      target="_blank"
      rel="noopener noreferrer"

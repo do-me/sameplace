@@ -90,7 +90,7 @@
       </a>
 
       <button type="button" class="sp-tool-btn sp-stats-trigger" popovertarget="places-stats-popover" title="Annotator progress &amp; Cohen's Kappa">
-        <span>Stats</span>{% if pair_context and pair_context.current_user_stats %}{% set ustats = pair_context.current_user_stats %}<span class="sp-hide-compact">({{ ustats.username }}{% if ustats.count > 0 %}: {{ ustats.count }}{% if ustats.kappa == ustats.kappa %}, &kappa;&nbsp;<span class="sp-kappa" data-kappa="{{ ustats.kappa }}">{{ '%.2f'|format(ustats.kappa) }}</span>{% endif %}{% endif %})</span>{% elif pair_context and pair_context.current_user %}<span class="sp-hide-compact">({{ pair_context.current_user }})</span>{% endif %}
+        <span>Stats</span>{% if pair_context and pair_context.current_user_stats %}{% set ustats = pair_context.current_user_stats %}<span class="sp-hide-compact">({{ ustats.username }}{% if ustats.count > 0 %}: {{ ustats.count }}{% if ustats.kappa == ustats.kappa %}, &kappa;&nbsp;<span class="sp-kappa" data-kappa="{{ ustats.kappa }}">{{ '%.2f'|format(ustats.kappa) }}</span>{% endif %}{% endif %})</span>{% endif %}
       </button>
 
       <a href="{{ url_for('labeling.download_results') }}" class="sp-tool-btn" title="Download labeled-pairs.csv">
@@ -229,7 +229,7 @@
                  id="sp-lookup-glyph"
                  class="sp-input sp-lookup-input sp-lookup-glyph-input"
                  placeholder="or 🗺"
-                 maxlength="2"
+                 maxlength="8"
                  aria-label="Optional custom glyph or emoji" />
         </div>
 

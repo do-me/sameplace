@@ -147,7 +147,7 @@ body.sp-workspace-body {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  z-index: 20;
+  z-index: 25;
 }
 
 .sp-brand {
@@ -326,7 +326,6 @@ body.sp-workspace-body {
 .sp-workspace[data-layout="vertical"] {
   grid-template-columns: minmax(14rem, var(--sp-split-size)) 6px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  --sp-split-size: 60%;
 }
 
 .sp-workspace[data-layout="overlay"] {
@@ -344,6 +343,10 @@ body.sp-workspace-body {
 .sp-places-map {
   inline-size: 100%;
   block-size: 100%;
+}
+
+.sp-places-map .maplibregl-ctrl-top-right {
+  z-index: 20;
 }
 
 /* Optional pinned leaderboard card (top-left of map pane, toggled in Settings) */
@@ -448,11 +451,21 @@ body.sp-workspace-body {
   max-block-size: min(64dvh, 36rem);
   border: 1px solid var(--sp-border-strong);
   border-radius: var(--sp-radius-lg);
+  background: transparent;
+  box-shadow: var(--sp-shadow-md);
+  z-index: 16;
+}
+
+/* Keep backdrop-filter off .sp-panel itself so position: fixed descendants (.copy-tip, .sp-toast) stay viewport-fixed */
+.sp-workspace[data-layout="overlay"] .sp-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
   background: rgb(255 255 255 / 0.94);
   backdrop-filter: blur(8px);
-  box-shadow: var(--sp-shadow-md);
-  overflow: hidden;
-  z-index: 16;
+  pointer-events: none;
+  z-index: -1;
 }
 
 .sp-panel-scroll {
@@ -707,6 +720,10 @@ body.sp-workspace-body {
   font-weight: 400;
   letter-spacing: normal;
   text-transform: none;
+}
+
+.sp-vtable .sp-rec-actions {
+  flex-wrap: wrap;
 }
 
 /* Customizable low-bias shading for matching cells + AA-guaranteed header ink */
@@ -1073,6 +1090,8 @@ body.sp-workspace-body {
 
 .sp-workspace[data-layout="overlay"] .sp-dock {
   background: rgb(246 247 250 / 0.92);
+  border-end-start-radius: calc(var(--sp-radius-lg) - 1px);
+  border-end-end-radius: calc(var(--sp-radius-lg) - 1px);
 }
 
 .sp-workspace:is([data-layout="vertical"], [data-layout="overlay"]) .sp-dock-actions-row {
@@ -2245,6 +2264,9 @@ body.sp-centered-body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(11rem, 1fr) 6px minmax(0, auto);
   }
+  .sp-workspace:is([data-layout="vertical"], [data-layout="overlay"])[data-custom-split="true"] {
+    grid-template-rows: minmax(11rem, var(--sp-split-size)) 6px minmax(0, 1fr);
+  }
   .sp-workspace:is([data-layout="vertical"], [data-layout="overlay"]) .sp-splitter {
     display: block;
     cursor: row-resize;
@@ -2260,8 +2282,16 @@ body.sp-centered-body {
     border: none;
     border-radius: 0;
     background: var(--sp-surface);
-    backdrop-filter: none;
     box-shadow: none;
+  }
+  .sp-workspace[data-layout="overlay"] .sp-panel::before {
+    display: none;
+  }
+  .sp-workspace[data-layout="overlay"] .sp-dock {
+    border-radius: 0;
+  }
+  .sp-workspace:is([data-layout="vertical"], [data-layout="overlay"])[data-custom-split="true"] .sp-panel {
+    max-block-size: none;
   }
 }
 
