@@ -23,9 +23,9 @@
 </button>
 {% endmacro %}
 
-{% macro copy_cell(display_text, copy_text, label) %}
-  {% if display_text != '—' %}
-    <div class="sp-cell-val"><span class="sp-cell-text">{{ display_text }}</span>{{ cell_copy_btn(copy_text, label) }}</div>
+{% macro copy_cell(text, label) %}
+  {% if text != '—' %}
+    <div class="sp-cell-val"><span class="sp-cell-text">{{ text }}</span>{{ cell_copy_btn(text, label) }}</div>
   {% else %}
     —
   {% endif %}
@@ -168,17 +168,17 @@
             {{ lookup_actions('A', '1', rec_a, ctx.maps_query_a, ctx.web_query_a, ctx.coords_a) }}
           </div>
         </th>
-        <td class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_a.name == '—' else '') }}">{{ copy_cell(rec_a.name, rec_a.name, 'Copy Record A name') }}</td>
-        <td class="sp-cell-address {{ 'is-same' if st.address == 'same' else ('is-missing' if rec_a.address == '—' else '') }}">{{ copy_cell(rec_a.address, rec_a.address, 'Copy Record A address') }}</td>
-        <td class="sp-cell-taxonomy {{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_a.taxonomy == '—' else '') }}">{{ copy_cell(tax_a, tax_a, 'Copy Record A taxonomy') }}</td>
-        <td class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_a.phone == '—' else '') }}">{{ copy_cell(rec_a.phone, rec_a.phone, 'Copy Record A phone') }}</td>
+        <td class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_a.name == '—' else '') }}">{{ copy_cell(rec_a.name, 'Copy Record A name') }}</td>
+        <td class="sp-cell-address {{ 'is-same' if st.address == 'same' else ('is-missing' if rec_a.address == '—' else '') }}">{{ copy_cell(rec_a.address, 'Copy Record A address') }}</td>
+        <td class="sp-cell-taxonomy {{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_a.taxonomy == '—' else '') }}">{{ copy_cell(tax_a, 'Copy Record A taxonomy') }}</td>
+        <td class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_a.phone == '—' else '') }}">{{ copy_cell(rec_a.phone, 'Copy Record A phone') }}</td>
         <td class="{{ 'is-same' if st.website == 'same' else ('is-missing' if rec_a.website == '—' else '') }}">{{ url_cell(ctx.websites_a, rec_a.website, 'Copy Record A website') }}</td>
         <td class="{{ 'is-same' if st.socials == 'same' else ('is-missing' if rec_a.socials == '—' else '') }}">{{ url_cell(ctx.socials_a, rec_a.socials, 'Copy Record A socials') }}</td>
-        <td class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_a.email == '—' else '') }}">{{ copy_cell(rec_a.email, rec_a.email, 'Copy Record A email') }}</td>
-        <td class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_a.brand == '—' else '') }}">{{ copy_cell(rec_a.brand, rec_a.brand, 'Copy Record A brand') }}</td>
-        <td class="sp-cell-num {{ 'is-missing' if rec_a.confidence == '—' else '' }}">{{ copy_cell(conf_a, conf_a, 'Copy Record A confidence') }}</td>
-        <td class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_a.operating_status == '—' else '') }}">{{ copy_cell(status_a, status_a, 'Copy Record A status') }}</td>
-        <td class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_a.provider == '—' else '') }}" title="ID: {{ ctx.record_id_a }}">{{ copy_cell(rec_a.provider, rec_a.provider, 'Copy Record A provider') }}</td>
+        <td class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_a.email == '—' else '') }}">{{ copy_cell(rec_a.email, 'Copy Record A email') }}</td>
+        <td class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_a.brand == '—' else '') }}">{{ copy_cell(rec_a.brand, 'Copy Record A brand') }}</td>
+        <td class="sp-cell-num {{ 'is-missing' if rec_a.confidence == '—' else '' }}">{{ copy_cell(conf_a, 'Copy Record A confidence') }}</td>
+        <td class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_a.operating_status == '—' else '') }}">{{ copy_cell(status_a, 'Copy Record A status') }}</td>
+        <td class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_a.provider == '—' else '') }}" title="ID: {{ ctx.record_id_a }}">{{ copy_cell(rec_a.provider, 'Copy Record A provider') }}</td>
       </tr>
       <tr class="sp-row-b" data-pin-hover="B">
         <th scope="row" class="sp-rec-cell" abbr="Record B" title="Record B (ID: {{ ctx.record_id_b }})">
@@ -187,17 +187,17 @@
             {{ lookup_actions('B', '2', rec_b, ctx.maps_query_b, ctx.web_query_b, ctx.coords_b) }}
           </div>
         </th>
-        <td class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_b.name == '—' else '') }}">{{ copy_cell(rec_b.name, rec_b.name, 'Copy Record B name') }}</td>
-        <td class="sp-cell-address {{ 'is-same' if st.address == 'same' else ('is-missing' if rec_b.address == '—' else '') }}">{{ copy_cell(rec_b.address, rec_b.address, 'Copy Record B address') }}</td>
-        <td class="sp-cell-taxonomy {{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_b.taxonomy == '—' else '') }}">{{ copy_cell(tax_b, tax_b, 'Copy Record B taxonomy') }}</td>
-        <td class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_b.phone == '—' else '') }}">{{ copy_cell(rec_b.phone, rec_b.phone, 'Copy Record B phone') }}</td>
+        <td class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_b.name == '—' else '') }}">{{ copy_cell(rec_b.name, 'Copy Record B name') }}</td>
+        <td class="sp-cell-address {{ 'is-same' if st.address == 'same' else ('is-missing' if rec_b.address == '—' else '') }}">{{ copy_cell(rec_b.address, 'Copy Record B address') }}</td>
+        <td class="sp-cell-taxonomy {{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_b.taxonomy == '—' else '') }}">{{ copy_cell(tax_b, 'Copy Record B taxonomy') }}</td>
+        <td class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_b.phone == '—' else '') }}">{{ copy_cell(rec_b.phone, 'Copy Record B phone') }}</td>
         <td class="{{ 'is-same' if st.website == 'same' else ('is-missing' if rec_b.website == '—' else '') }}">{{ url_cell(ctx.websites_b, rec_b.website, 'Copy Record B website') }}</td>
         <td class="{{ 'is-same' if st.socials == 'same' else ('is-missing' if rec_b.socials == '—' else '') }}">{{ url_cell(ctx.socials_b, rec_b.socials, 'Copy Record B socials') }}</td>
-        <td class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_b.email == '—' else '') }}">{{ copy_cell(rec_b.email, rec_b.email, 'Copy Record B email') }}</td>
-        <td class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_b.brand == '—' else '') }}">{{ copy_cell(rec_b.brand, rec_b.brand, 'Copy Record B brand') }}</td>
-        <td class="sp-cell-num {{ 'is-missing' if rec_b.confidence == '—' else '' }}">{{ copy_cell(conf_b, conf_b, 'Copy Record B confidence') }}</td>
-        <td class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_b.operating_status == '—' else '') }}">{{ copy_cell(status_b, status_b, 'Copy Record B status') }}</td>
-        <td class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_b.provider == '—' else '') }}" title="ID: {{ ctx.record_id_b }}">{{ copy_cell(rec_b.provider, rec_b.provider, 'Copy Record B provider') }}</td>
+        <td class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_b.email == '—' else '') }}">{{ copy_cell(rec_b.email, 'Copy Record B email') }}</td>
+        <td class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_b.brand == '—' else '') }}">{{ copy_cell(rec_b.brand, 'Copy Record B brand') }}</td>
+        <td class="sp-cell-num {{ 'is-missing' if rec_b.confidence == '—' else '' }}">{{ copy_cell(conf_b, 'Copy Record B confidence') }}</td>
+        <td class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_b.operating_status == '—' else '') }}">{{ copy_cell(status_b, 'Copy Record B status') }}</td>
+        <td class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_b.provider == '—' else '') }}" title="ID: {{ ctx.record_id_b }}">{{ copy_cell(rec_b.provider, 'Copy Record B provider') }}</td>
       </tr>
     </tbody>
   </table>
@@ -226,23 +226,23 @@
     <tbody>
       <tr class="{{ 'is-both-missing' if st.name == 'both_missing' else '' }}">
         <th scope="row" class="{{ 'col-same' if st.name == 'same' else '' }}">Name</th>
-        <td data-pin-hover="A" class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_a.name == '—' else '') }}">{{ copy_cell(rec_a.name, rec_a.name, 'Copy Record A name') }}</td>
-        <td data-pin-hover="B" class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_b.name == '—' else '') }}">{{ copy_cell(rec_b.name, rec_b.name, 'Copy Record B name') }}</td>
+        <td data-pin-hover="A" class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_a.name == '—' else '') }}">{{ copy_cell(rec_a.name, 'Copy Record A name') }}</td>
+        <td data-pin-hover="B" class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_b.name == '—' else '') }}">{{ copy_cell(rec_b.name, 'Copy Record B name') }}</td>
       </tr>
       <tr class="{{ 'is-both-missing' if st.address == 'both_missing' else '' }}">
         <th scope="row" class="{{ 'col-same' if st.address == 'same' else '' }}">Address</th>
-        <td data-pin-hover="A" class="{{ 'is-same' if st.address == 'same' else ('is-missing' if rec_a.address == '—' else '') }}">{{ copy_cell(rec_a.address, rec_a.address, 'Copy Record A address') }}</td>
-        <td data-pin-hover="B" class="{{ 'is-same' if st.address == 'same' else ('is-missing' if rec_b.address == '—' else '') }}">{{ copy_cell(rec_b.address, rec_b.address, 'Copy Record B address') }}</td>
+        <td data-pin-hover="A" class="{{ 'is-same' if st.address == 'same' else ('is-missing' if rec_a.address == '—' else '') }}">{{ copy_cell(rec_a.address, 'Copy Record A address') }}</td>
+        <td data-pin-hover="B" class="{{ 'is-same' if st.address == 'same' else ('is-missing' if rec_b.address == '—' else '') }}">{{ copy_cell(rec_b.address, 'Copy Record B address') }}</td>
       </tr>
       <tr class="{{ 'is-both-missing' if st.taxonomy == 'both_missing' else '' }}">
         <th scope="row" class="{{ 'col-same' if st.taxonomy == 'same' else '' }}">Taxonomy</th>
-        <td data-pin-hover="A" class="{{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_a.taxonomy == '—' else '') }}">{{ copy_cell(tax_a, tax_a, 'Copy Record A taxonomy') }}</td>
-        <td data-pin-hover="B" class="{{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_b.taxonomy == '—' else '') }}">{{ copy_cell(tax_b, tax_b, 'Copy Record B taxonomy') }}</td>
+        <td data-pin-hover="A" class="{{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_a.taxonomy == '—' else '') }}">{{ copy_cell(tax_a, 'Copy Record A taxonomy') }}</td>
+        <td data-pin-hover="B" class="{{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_b.taxonomy == '—' else '') }}">{{ copy_cell(tax_b, 'Copy Record B taxonomy') }}</td>
       </tr>
       <tr class="{{ 'is-both-missing' if st.phone == 'both_missing' else '' }}">
         <th scope="row" class="{{ 'col-same' if st.phone == 'same' else '' }}">Phone</th>
-        <td data-pin-hover="A" class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_a.phone == '—' else '') }}">{{ copy_cell(rec_a.phone, rec_a.phone, 'Copy Record A phone') }}</td>
-        <td data-pin-hover="B" class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_b.phone == '—' else '') }}">{{ copy_cell(rec_b.phone, rec_b.phone, 'Copy Record B phone') }}</td>
+        <td data-pin-hover="A" class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_a.phone == '—' else '') }}">{{ copy_cell(rec_a.phone, 'Copy Record A phone') }}</td>
+        <td data-pin-hover="B" class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_b.phone == '—' else '') }}">{{ copy_cell(rec_b.phone, 'Copy Record B phone') }}</td>
       </tr>
       <tr class="{{ 'is-both-missing' if st.website == 'both_missing' else '' }}">
         <th scope="row" class="{{ 'col-same' if st.website == 'same' else '' }}">Website</th>
@@ -256,28 +256,28 @@
       </tr>
       <tr class="{{ 'is-both-missing' if st.email == 'both_missing' else '' }}">
         <th scope="row" class="{{ 'col-same' if st.email == 'same' else '' }}">Email</th>
-        <td data-pin-hover="A" class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_a.email == '—' else '') }}">{{ copy_cell(rec_a.email, rec_a.email, 'Copy Record A email') }}</td>
-        <td data-pin-hover="B" class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_b.email == '—' else '') }}">{{ copy_cell(rec_b.email, rec_b.email, 'Copy Record B email') }}</td>
+        <td data-pin-hover="A" class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_a.email == '—' else '') }}">{{ copy_cell(rec_a.email, 'Copy Record A email') }}</td>
+        <td data-pin-hover="B" class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_b.email == '—' else '') }}">{{ copy_cell(rec_b.email, 'Copy Record B email') }}</td>
       </tr>
       <tr class="{{ 'is-both-missing' if st.brand == 'both_missing' else '' }}">
         <th scope="row" class="{{ 'col-same' if st.brand == 'same' else '' }}">Brand</th>
-        <td data-pin-hover="A" class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_a.brand == '—' else '') }}">{{ copy_cell(rec_a.brand, rec_a.brand, 'Copy Record A brand') }}</td>
-        <td data-pin-hover="B" class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_b.brand == '—' else '') }}">{{ copy_cell(rec_b.brand, rec_b.brand, 'Copy Record B brand') }}</td>
+        <td data-pin-hover="A" class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_a.brand == '—' else '') }}">{{ copy_cell(rec_a.brand, 'Copy Record A brand') }}</td>
+        <td data-pin-hover="B" class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_b.brand == '—' else '') }}">{{ copy_cell(rec_b.brand, 'Copy Record B brand') }}</td>
       </tr>
       <tr>
         <th scope="row">Confidence</th>
-        <td data-pin-hover="A" class="sp-cell-num {{ 'is-missing' if rec_a.confidence == '—' else '' }}">{{ copy_cell(conf_a, conf_a, 'Copy Record A confidence') }}</td>
-        <td data-pin-hover="B" class="sp-cell-num {{ 'is-missing' if rec_b.confidence == '—' else '' }}">{{ copy_cell(conf_b, conf_b, 'Copy Record B confidence') }}</td>
+        <td data-pin-hover="A" class="sp-cell-num {{ 'is-missing' if rec_a.confidence == '—' else '' }}">{{ copy_cell(conf_a, 'Copy Record A confidence') }}</td>
+        <td data-pin-hover="B" class="sp-cell-num {{ 'is-missing' if rec_b.confidence == '—' else '' }}">{{ copy_cell(conf_b, 'Copy Record B confidence') }}</td>
       </tr>
       <tr>
         <th scope="row" class="{{ 'col-same' if st.operating_status == 'same' else '' }}">Status</th>
-        <td data-pin-hover="A" class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_a.operating_status == '—' else '') }}">{{ copy_cell(status_a, status_a, 'Copy Record A status') }}</td>
-        <td data-pin-hover="B" class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_b.operating_status == '—' else '') }}">{{ copy_cell(status_b, status_b, 'Copy Record B status') }}</td>
+        <td data-pin-hover="A" class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_a.operating_status == '—' else '') }}">{{ copy_cell(status_a, 'Copy Record A status') }}</td>
+        <td data-pin-hover="B" class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_b.operating_status == '—' else '') }}">{{ copy_cell(status_b, 'Copy Record B status') }}</td>
       </tr>
       <tr>
         <th scope="row" class="{{ 'col-same' if st.provider == 'same' else '' }}">Provider</th>
-        <td data-pin-hover="A" class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_a.provider == '—' else '') }}" title="ID: {{ ctx.record_id_a }}">{{ copy_cell(rec_a.provider, rec_a.provider, 'Copy Record A provider') }}</td>
-        <td data-pin-hover="B" class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_b.provider == '—' else '') }}" title="ID: {{ ctx.record_id_b }}">{{ copy_cell(rec_b.provider, rec_b.provider, 'Copy Record B provider') }}</td>
+        <td data-pin-hover="A" class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_a.provider == '—' else '') }}" title="ID: {{ ctx.record_id_a }}">{{ copy_cell(rec_a.provider, 'Copy Record A provider') }}</td>
+        <td data-pin-hover="B" class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_b.provider == '—' else '') }}" title="ID: {{ ctx.record_id_b }}">{{ copy_cell(rec_b.provider, 'Copy Record B provider') }}</td>
       </tr>
     </tbody>
   </table>

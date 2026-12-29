@@ -68,6 +68,8 @@
   let activeCopyButton = null;
   let copyHideTimer = null;
   let copyClearTimer = null;
+  let copyRafId = null;
+  let copyGeneration = 0;
   let lastCopyAnnouncement = '';
 
   function getSharedCopyTip() {
@@ -102,6 +104,11 @@
   }
 
   function dismissCopyTip(immediate) {
+    copyGeneration += 1;
+    if (copyRafId !== null) {
+      cancelAnimationFrame(copyRafId);
+      copyRafId = null;
+    }
     clearTimeout(copyHideTimer);
     clearTimeout(copyClearTimer);
     copyHideTimer = null;
@@ -149,15 +156,22 @@
   function reportCopy(button, ok) {
     dismissCopyTip(true);
     const tip = getSharedCopyTip();
+    const gen = copyGeneration;
     let message = ok ? 'Copied' : 'Copy failed';
     if (message === lastCopyAnnouncement) message += '\u00A0';
     lastCopyAnnouncement = message;
-    tip.textContent = message;
-    positionCopyTip(button, tip);
-    void tip.offsetWidth;
+    tip.textContent = '';
+    void button.offsetWidth;
     button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
-    tip.classList.add('is-visible');
     activeCopyButton = button;
+    copyRafId = requestAnimationFrame(() => {
+      copyRafId = null;
+      if (gen !== copyGeneration || activeCopyButton !== button) return;
+      tip.textContent = message;
+      positionCopyTip(button, tip);
+      void tip.offsetWidth;
+      tip.classList.add('is-visible');
+    });
     copyHideTimer = setTimeout(() => dismissCopyTip(false), 1800);
   }
 
@@ -191,6 +205,7 @@
   }
 
   function initCopyButtons() {
+    getSharedCopyTip();
     document.addEventListener('click', (event) => {
       if (event.defaultPrevented) return;
       const cellBtn = event.target.closest('button[data-copy-text]');
@@ -1056,6 +1071,7 @@
         emojiInput.addEventListener('keydown', (e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
+            if (e.isComposing || e.keyCode === 229) return;
             if (emojiUseBtn && !emojiUseBtn.hidden && emojiUseBtn.dataset.customGlyph) {
               selectedGlyph = emojiUseBtn.dataset.customGlyph;
               syncIconPreview();
@@ -1082,6 +1098,13 @@
         });
       }
 
+      const settingsPopover = document.getElementById('places-settings-popover');
+      if (settingsPopover) {
+        settingsPopover.addEventListener('toggle', (e) => {
+          if (e.newState === 'closed') closePicker(false);
+        });
+      }
+
       document.addEventListener('click', (e) => {
         if (pickerEl.hidden) return;
         const path = typeof e.composedPath === 'function' ? e.composedPath() : null;
@@ -1095,7 +1118,11 @@
       document.addEventListener(
         'keydown',
         (e) => {
-          if (e.key === 'Escape' && !pickerEl.hidden) {
+          if (
+            e.key === 'Escape' &&
+            !pickerEl.hidden &&
+            (!settingsPopover || getOpenPopover() === settingsPopover)
+          ) {
             e.preventDefault();
             e.stopPropagation();
             closePicker(true);
@@ -1367,8 +1394,7 @@
     const splitter = document.getElementById('sp-splitter');
     const buttons = Array.from(document.querySelectorAll('[data-layout-mode]'));
     const floatBtn = document.querySelector('[data-float-toggle]');
-    const metaBar = document.querySelector('.sp-meta-bar');
-    const floatGrip = document.querySelector('[data-float-grip]');
+    const dragHandles = Array.from(document.querySelectorAll('.sp-meta-bar, .sp-review-strip'));
     if (!workspace) return;
 
     const FLOAT_MARGIN = 8;
@@ -1415,7 +1441,7 @@
       panel.style.removeProperty('height');
     }
 
-    function clampFloatRect(rect, layout, strictInside) {
+    function clampFloatRect(rect, layout) {
       const wsW = workspace.clientWidth;
       const wsH = workspace.clientHeight;
       if (wsW <= 0 || wsH <= 0) return rect;
@@ -1425,23 +1451,14 @@
       const minH = Math.min(MIN_FLOAT_HEIGHT, maxH);
       const width = Math.round(Math.max(minW, Math.min(maxW, rect.width)));
       const height = Math.round(Math.max(minH, Math.min(maxH, rect.height)));
-      let left;
-      let top;
-      if (strictInside) {
-        left = Math.round(Math.max(FLOAT_MARGIN, Math.min(wsW - FLOAT_MARGIN - width, rect.left)));
-        top = Math.round(Math.max(FLOAT_MARGIN, Math.min(wsH - FLOAT_MARGIN - height, rect.top)));
-      } else {
-        const minLeft = Math.min(FLOAT_MARGIN, 80 - width);
-        const maxLeft = Math.max(FLOAT_MARGIN, wsW - 80);
-        left = Math.round(Math.max(minLeft, Math.min(maxLeft, rect.left)));
-        top = Math.round(Math.max(FLOAT_MARGIN, Math.min(Math.max(FLOAT_MARGIN, wsH - 44), rect.top)));
-      }
+      const left = Math.round(Math.max(FLOAT_MARGIN, Math.min(Math.max(FLOAT_MARGIN, wsW - FLOAT_MARGIN - width), rect.left)));
+      const top = Math.round(Math.max(FLOAT_MARGIN, Math.min(Math.max(FLOAT_MARGIN, wsH - FLOAT_MARGIN - height), rect.top)));
       return { left, top, width, height };
     }
 
-    function applyFloatRect(rect, layout, strictInside) {
+    function applyFloatRect(rect, layout) {
       if (!panel || window.innerWidth <= 860) return null;
-      const clamped = clampFloatRect(rect, layout, strictInside);
+      const clamped = clampFloatRect(rect, layout);
       workspace.dataset.floatCustom = 'true';
       panel.style.left = `${clamped.left}px`;
       panel.style.top = `${clamped.top}px`;
@@ -1457,7 +1474,7 @@
       }
       const saved = loadFloatRect(layout);
       if (saved) {
-        applyFloatRect(saved, layout, false);
+        applyFloatRect(saved, layout);
       } else {
         clearPanelFloatStyles();
       }
@@ -1539,7 +1556,7 @@
       });
     }
 
-    // Resolve initial orientation + floating state (normalizing legacy ?view=overlay)
+    // Resolve initial orientation + floating state (respecting explicit docked ?view=... URLs)
     const urlView = SameplaceState.getParam('view');
     const urlFloat = SameplaceState.getParam('float');
     let initialLayout = 'horizontal';
@@ -1566,7 +1583,7 @@
       }
       if (urlFloat === '1') {
         initialFloating = true;
-      } else if (urlFloat === null && !initialFloating) {
+      } else if (urlView === null && urlFloat === null && !initialFloating) {
         try {
           initialFloating = localStorage.getItem(STORAGE_FLOATING_KEY) === '1';
         } catch {
@@ -1590,7 +1607,7 @@
       });
     }
 
-    // Keep floating window clamped on resize and cleanly toggle stacked fallback at 860px
+    // Keep floating window clamped strictly inside workspace on resize
     window.addEventListener('resize', () => {
       if (workspace.dataset.floating !== 'true') return;
       if (window.innerWidth <= 860) {
@@ -1607,8 +1624,7 @@
             width: pRect.width,
             height: pRect.height,
           },
-          workspace.dataset.layout || 'horizontal',
-          false
+          workspace.dataset.layout || 'horizontal'
         );
       }
     });
@@ -1643,87 +1659,80 @@
       requestAnimationFrame(() => window.SameplaceMap?.recenter(false));
     }
 
-    // Floating drag-to-move via .sp-meta-bar / .sp-float-grip
-    if (metaBar && panel) {
-      let moving = false;
-      let moveDragged = false;
-      let startX = 0;
-      let startY = 0;
-      let startRect = null;
-      let latestRect = null;
-
-      metaBar.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
-        if (workspace.dataset.floating !== 'true' || window.innerWidth <= 860) return;
-        if (e.target.closest('button, a, input, select, textarea, label')) return;
-        const wsRect = workspace.getBoundingClientRect();
-        const pRect = panel.getBoundingClientRect();
-        moving = true;
-        moveDragged = false;
-        startX = e.clientX;
-        startY = e.clientY;
-        startRect = {
-          left: pRect.left - wsRect.left,
-          top: pRect.top - wsRect.top,
-          width: pRect.width,
-          height: pRect.height,
-        };
-        latestRect = startRect;
-        workspace.classList.add('is-floating-dragging');
-        metaBar.setPointerCapture(e.pointerId);
-        e.preventDefault();
-      });
-
-      metaBar.addEventListener('pointermove', (e) => {
-        if (!moving || !startRect) return;
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        if (!moveDragged && Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
-        moveDragged = true;
-        latestRect = applyFloatRect(
-          {
-            left: startRect.left + dx,
-            top: startRect.top + dy,
-            width: startRect.width,
-            height: startRect.height,
-          },
-          workspace.dataset.layout || 'horizontal',
-          false
-        );
-      });
-
-      function stopMove(e) {
-        if (!moving) return;
-        moving = false;
-        workspace.classList.remove('is-floating-dragging');
-        if (e?.pointerId != null && metaBar.hasPointerCapture(e.pointerId)) {
-          metaBar.releasePointerCapture(e.pointerId);
-        }
-        if (moveDragged && latestRect) {
-          saveFloatRect(workspace.dataset.layout || 'horizontal', latestRect);
-        }
-        moveDragged = false;
-        startRect = null;
-        latestRect = null;
-      }
-
-      metaBar.addEventListener('pointerup', stopMove);
-      metaBar.addEventListener('pointercancel', stopMove);
-      metaBar.addEventListener('dblclick', (e) => {
-        if (e.target.closest('button, a, input, select, textarea, label')) return;
-        resetFloatRect();
-      });
-    }
-
-    if (floatGrip) {
-      floatGrip.addEventListener('dblclick', (e) => {
-        e.stopPropagation();
-        resetFloatRect();
-      });
-    }
-
-    // Floating 8-way pointer-capture resizing
+    // Floating drag-to-move via .sp-meta-bar (Label & Review) and .sp-review-strip (Review top bar)
     if (panel) {
+      dragHandles.forEach((dragBar) => {
+        let moving = false;
+        let moveDragged = false;
+        let startX = 0;
+        let startY = 0;
+        let startRect = null;
+        let latestRect = null;
+
+        dragBar.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          if (workspace.dataset.floating !== 'true' || window.innerWidth <= 860) return;
+          if (e.target.closest('button, a, input, select, textarea, label')) return;
+          const wsRect = workspace.getBoundingClientRect();
+          const pRect = panel.getBoundingClientRect();
+          moving = true;
+          moveDragged = false;
+          startX = e.clientX;
+          startY = e.clientY;
+          startRect = {
+            left: pRect.left - wsRect.left,
+            top: pRect.top - wsRect.top,
+            width: pRect.width,
+            height: pRect.height,
+          };
+          latestRect = startRect;
+          workspace.classList.add('is-floating-dragging');
+          dragBar.setPointerCapture(e.pointerId);
+          e.preventDefault();
+        });
+
+        dragBar.addEventListener('pointermove', (e) => {
+          if (!moving || !startRect) return;
+          const dx = e.clientX - startX;
+          const dy = e.clientY - startY;
+          if (!moveDragged && Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+          moveDragged = true;
+          latestRect = applyFloatRect(
+            {
+              left: startRect.left + dx,
+              top: startRect.top + dy,
+              width: startRect.width,
+              height: startRect.height,
+            },
+            workspace.dataset.layout || 'horizontal'
+          );
+        });
+
+        function stopMove(e) {
+          if (!moving) return;
+          moving = false;
+          workspace.classList.remove('is-floating-dragging');
+          if (e?.pointerId != null && dragBar.hasPointerCapture(e.pointerId)) {
+            dragBar.releasePointerCapture(e.pointerId);
+          }
+          if (moveDragged && latestRect) {
+            saveFloatRect(workspace.dataset.layout || 'horizontal', latestRect);
+          }
+          moveDragged = false;
+          startRect = null;
+          latestRect = null;
+        }
+
+        dragBar.addEventListener('pointerup', stopMove);
+        dragBar.addEventListener('pointercancel', stopMove);
+        dragBar.addEventListener('lostpointercapture', stopMove);
+        dragBar.addEventListener('dblclick', (e) => {
+          if (e.target.closest('button, a, input, select, textarea, label')) return;
+          resetFloatRect();
+        });
+      });
+
+      // Floating 8-way pointer-capture resizing
       panel.querySelectorAll('[data-resize-dir]').forEach((handle) => {
         const dir = handle.dataset.resizeDir || '';
         let resizing = false;
@@ -1784,7 +1793,7 @@
             height = bottomEdge - top;
           }
 
-          latestRect = applyFloatRect({ left, top, width, height }, layout, true);
+          latestRect = applyFloatRect({ left, top, width, height }, layout);
         });
 
         function stopResize(e) {
@@ -1803,6 +1812,7 @@
 
         handle.addEventListener('pointerup', stopResize);
         handle.addEventListener('pointercancel', stopResize);
+        handle.addEventListener('lostpointercapture', stopResize);
       });
     }
 
