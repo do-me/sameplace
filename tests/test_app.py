@@ -307,12 +307,13 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
 
     expected_tokens = (
         "{name}", "{address}", "{taxonomy}", "{phone}", "{website}", "{socials}",
-        "{email}", "{brand}", "{confidence}", "{status}", "{provider}", "{lat}", "{lon}", "{id}",
+        "{email}", "{brand}", "{lat}", "{lon}",
     )
     for tok in expected_tokens:
         assert f'class="sp-token-chip" data-insert-token="{tok}"' in page
-    assert "{query}" not in page
-    assert "{web_query}" not in page
+    for removed_tok in ("{confidence}", "{status}", "{provider}", "{id}", "{query}", "{web_query}"):
+        assert f'data-insert-token="{removed_tok}"' not in page
+        assert removed_tok not in page
 
     favicon_resp = client.get("/static/favicon.svg")
     assert favicon_resp.status_code == 200
@@ -328,15 +329,14 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
     lookup_records = _json.loads(_unescape(lr_match.group(1)))
     expected_record_keys = {
         "name", "address", "taxonomy", "phone", "website", "socials",
-        "email", "brand", "confidence", "status", "provider", "lat", "lon", "id",
+        "email", "brand", "lat", "lon",
     }
     assert set(lookup_records["A"].keys()) == expected_record_keys
     assert set(lookup_records["B"].keys()) == expected_record_keys
     assert lookup_records["A"]["taxonomy"] == "coffee shop"
-    assert lookup_records["A"]["confidence"] == "0.88"
-    assert lookup_records["A"]["status"] == "open"
     assert lookup_records["A"]["socials"] == "https://www.facebook.com/a, https://www.instagram.com/a"
-    assert "query" not in lookup_records["A"] and "web_query" not in lookup_records["A"]
+    for omitted in ("confidence", "status", "provider", "id", "query", "web_query"):
+        assert omitted not in lookup_records["A"] and omitted not in lookup_records["B"]
 
     assert "mailto:" not in page
     assert 'data-layout-mode="overlay"' not in page

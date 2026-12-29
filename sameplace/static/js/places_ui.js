@@ -723,7 +723,7 @@
 
   const ALLOWED_LOOKUP_PLACEHOLDERS = new Set([
     'name', 'address', 'taxonomy', 'phone', 'website', 'socials',
-    'email', 'brand', 'confidence', 'status', 'provider', 'lat', 'lon', 'id',
+    'email', 'brand', 'lat', 'lon',
   ]);
   const LOOKUP_URL_CHARS_RE = /^https?:\/\/[^\s\u0000-\u001f\u007f]+$/i;
   const LOOKUP_TEMPLATE_DISALLOWED_RE = /[^\S ]|[\u0000-\u001f\u007f]/;
@@ -774,7 +774,7 @@
     const probed = trimmed
       .replace(/\{([a-z_]+)\}/gi, (_, k) => {
         const key = k.toLowerCase();
-        if (key === 'lat' || key === 'lon' || key === 'confidence') return '1.0';
+        if (key === 'lat' || key === 'lon') return '1.0';
         if (key === 'website' || key === 'socials') return 'https%3A%2F%2Fexample.com';
         return 'a%20b';
       })

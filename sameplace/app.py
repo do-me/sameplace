@@ -670,16 +670,6 @@ def _clean_attr(value) -> str:
     return "" if value in (None, "", MISSING) else str(value).strip()
 
 
-def _clean_confidence(value) -> str:
-    if value in (None, "", MISSING):
-        return ""
-    try:
-        num = float(value)
-        return "" if pd.isna(num) else f"{num:.2f}"
-    except (TypeError, ValueError):
-        return str(value).strip()
-
-
 def _places_pair_context(
     S: State,
     key: tuple,
@@ -722,7 +712,7 @@ def _places_pair_context(
     socials_a = _parse_urls(attr_a.get("socials"))
     socials_b = _parse_urls(attr_b.get("socials"))
 
-    def lookup_payload(rec, rec_id, point):
+    def lookup_payload(rec, point):
         return {
             "name": _clean_attr(rec.get("name")),
             "address": _clean_attr(rec.get("address")),
@@ -732,12 +722,8 @@ def _places_pair_context(
             "socials": _clean_attr(rec.get("socials")),
             "email": _clean_attr(rec.get("email")),
             "brand": _clean_attr(rec.get("brand")),
-            "confidence": _clean_confidence(rec.get("confidence")),
-            "status": _clean_attr(rec.get("operating_status")).replace("_", " "),
-            "provider": _clean_attr(rec.get("provider")),
             "lat": f"{point.y:.6f}",
             "lon": f"{point.x:.6f}",
-            "id": str(rec_id),
         }
 
     map_config = {
@@ -774,8 +760,8 @@ def _places_pair_context(
         "socials_a": socials_a,
         "socials_b": socials_b,
         "lookup_records": {
-            "A": lookup_payload(attr_a, id_a, loc_a),
-            "B": lookup_payload(attr_b, id_b, loc_b),
+            "A": lookup_payload(attr_a, loc_a),
+            "B": lookup_payload(attr_b, loc_b),
         },
         "field_status": _compare_place_attrs(attr_a, attr_b),
         "total_pairs": total_pairs,
