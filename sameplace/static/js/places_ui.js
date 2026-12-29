@@ -830,7 +830,9 @@
   function loadUrlLookupActions() {
     try {
       const raw = SameplaceState.getParam('actions');
-      if (raw === null) return { actions: cloneDefaults(), hasCustom: false };
+      if (raw === null || raw.length > MAX_ACTIONS_PARAM_LEN) {
+        return { actions: cloneDefaults(), hasCustom: false };
+      }
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return { actions: cloneDefaults(), hasCustom: false };
       const valid = parsed.map(sanitizeAction).filter(Boolean).slice(0, MAX_LOOKUP_ACTIONS);
@@ -1522,6 +1524,7 @@
     if (loaded.hasCustom) {
       renderRecordActions();
     }
+    delete document.documentElement.dataset.actionsPending;
     if (listEl && SameplaceState.getParam('actions') !== null) {
       SameplaceState.setParams({ actions: serializeActionsParam(actions) });
     }
@@ -1697,6 +1700,7 @@
 
     buttons.forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (btn.dataset.layoutMode === workspace.dataset.layout) return;
         applyWorkspaceState(btn.dataset.layoutMode, workspace.dataset.floating === 'true', true, false);
       });
     });

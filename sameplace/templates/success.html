@@ -22,7 +22,7 @@
     <h1>All Places {{ 'Reviewed' if on_review else 'Labeled' }}</h1>
     <p>All pending pairs in this queue are complete and saved.</p>
     <div class="sp-status-actions">
-      <a href="{{ feature_url('labeling.home_pair') }}" class="sp-status-btn">Back to Start</a>
+      <a href="{{ feature_url('labeling.home_pair') }}" data-preserve-state class="sp-status-btn">Back to Start</a>
       <a href="{{ url_for('labeling.download_results') }}" class="sp-status-btn sp-status-btn-primary">Export CSV</a>
     </div>
   </div>

@@ -884,7 +884,8 @@ body.sp-workspace-body {
   text-transform: none;
 }
 
-.sp-rec-actions:empty {
+.sp-rec-actions:empty,
+:root[data-actions-pending="1"] .sp-rec-actions {
   display: none;
 }
 

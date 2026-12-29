@@ -44,6 +44,9 @@
           if (params.get('pin') === '1') {
             root.dataset.pinLeaderboard = 'on';
           }
+          if (params.has('actions')) {
+            root.dataset.actionsPending = '1';
+          }
         } catch (e) {}
       })();
     </script>

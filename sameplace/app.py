@@ -119,6 +119,8 @@ def add_server_timing(resp):
 @bp.app_errorhandler(MissingDataset)
 def handle_missing_dataset(error):
     current_app.logger.info("No dataset selected. Redirecting to landing page.")
+    if getattr(g, "ft", None) == "places":
+        return redirect(url_for("labeling.home_pair", ft="places", **_ui_state_params(request.args)))
     return redirect("/")
 
 
@@ -568,9 +570,23 @@ def _format_notes(notes: dict) -> str:
     )
 
 
-_RECT_RE = re.compile(r"\d{1,5},\d{1,5},\d{1,5},\d{1,5}")
+_RECT_RE = re.compile(r"[0-9]{1,5},[0-9]{1,5},[0-9]{1,5},[0-9]{1,5}")
 _BASEMAP_ID_RE = re.compile(r"[a-z0-9-]{1,64}")
 _HEX_COLOR_RE = re.compile(r"[0-9a-fA-F]{6}")
+
+
+def _is_valid_style_param(style: str) -> bool:
+    if not style or len(style) > 500:
+        return False
+    if _BASEMAP_ID_RE.fullmatch(style):
+        return True
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in style):
+        return False
+    try:
+        parsed = urlsplit(style)
+    except ValueError:
+        return False
+    return parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc and parsed.hostname)
 
 
 def _ui_state_params(mapping) -> Dict[str, str]:
@@ -580,8 +596,8 @@ def _ui_state_params(mapping) -> Dict[str, str]:
     out: Dict[str, str] = {}
 
     view = (mapping.get("view") or "").strip()
-    if view in ("horizontal", "vertical"):
-        out["view"] = view
+    if view == "vertical":
+        out["view"] = "vertical"
     elif view == "overlay":
         out["view"] = "vertical"
         out["float"] = "1"
@@ -589,21 +605,22 @@ def _ui_state_params(mapping) -> Dict[str, str]:
     if (mapping.get("float") or "").strip() == "1":
         out["float"] = "1"
 
-    split = (mapping.get("split") or "").strip()
-    if split:
-        try:
-            val = float(split)
-            if 20 <= val <= 82:
-                out["split"] = f"{val:g}"
-        except ValueError:
-            pass
-
-    rect = (mapping.get("rect") or "").strip()
-    if rect and _RECT_RE.fullmatch(rect):
-        out["rect"] = rect
+    if out.get("float") == "1":
+        rect = (mapping.get("rect") or "").strip()
+        if rect and _RECT_RE.fullmatch(rect):
+            out["rect"] = rect
+    else:
+        split = (mapping.get("split") or "").strip()
+        if split:
+            try:
+                val = float(split)
+                if 20 <= val <= 82:
+                    out["split"] = f"{val:g}"
+            except ValueError:
+                pass
 
     style = (mapping.get("style") or "").strip()
-    if style and len(style) <= 500 and not any(ord(c) < 32 or ord(c) == 127 for c in style):
+    if _is_valid_style_param(style):
         out["style"] = style
 
     for key in ("thematic", "satellite"):

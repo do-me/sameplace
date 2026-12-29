@@ -17,7 +17,7 @@
     <h1>Something went wrong</h1>
     <p>{{ message or 'An unexpected error occurred.' }}</p>
     <div class="sp-status-actions">
-      <a href="{{ url_for('labeling.root') }}" class="sp-status-btn">Back to Start</a>
+      <a href="{{ url_for('labeling.root') }}" data-preserve-state class="sp-status-btn">Back to Start</a>
     </div>
   </div>
   {% endif %}

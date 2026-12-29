@@ -173,6 +173,16 @@
     return fallback;
   }
 
+  function isSafeStyleUrl(raw) {
+    if (!raw || raw.length > 500 || /[\s\u0000-\u001f\u007f]/.test(raw)) return false;
+    try {
+      const parsed = new URL(raw);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
+    } catch {
+      return false;
+    }
+  }
+
   function getValidUrlBasemapId(paramName, kind, fallbackId) {
     const raw = window.SameplaceState
       ? window.SameplaceState.getParam(paramName)
@@ -242,10 +252,10 @@
     const urlStyle = interactive ? urlParams.get('style') : null;
     let defaultThematicId = getValidUrlBasemapId('thematic', 'street', DEFAULT_THEMATIC_ID);
     let defaultSatelliteId = getValidUrlBasemapId('satellite', 'satellite', DEFAULT_SATELLITE_ID);
-    let customUrl = urlStyle && /^https?:\/\//i.test(urlStyle) ? urlStyle : '';
+    let customUrl = isSafeStyleUrl(urlStyle) ? urlStyle : '';
 
     function resolveStyle(id) {
-      if (id && /^https?:\/\//i.test(id)) {
+      if (isSafeStyleUrl(id)) {
         customUrl = id;
         return { id: 'custom', name: 'Custom Style', kind: 'street', style: id };
       }
@@ -625,7 +635,7 @@
     customForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const url = customInput.value.trim();
-      if (!url || !/^https?:\/\//i.test(url)) return;
+      if (!isSafeStyleUrl(url)) return;
       customUrl = url;
       applyStyle('custom', true);
       closeLayersPanel();

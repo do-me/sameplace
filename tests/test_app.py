@@ -452,29 +452,24 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     actions_json = json.dumps([
         {"label": "OSM", "icon": "map", "place": "address", "url": "https://www.openstreetmap.org/?mlat={lat}&mlon={lon}"}
     ])
-    full_qs = urlencode({
-        "view": "vertical",
-        "float": "1",
-        "split": "62",
-        "rect": "120,80,520,410",
-        "style": "esri-satellite",
+    shared_settings = {
+        "style": "https://tiles.openfreemap.org/styles/bright",
         "thematic": "openfreemap-liberty",
         "satellite": "esri-satellite",
         "hl": "0",
         "hl_color": "3B82F6",
         "pin": "1",
         "actions": actions_json,
-    })
+    }
 
-    resp = client.get(f"/places/label?{full_qs}")
+    # Docked state: keeps split, strips rect, omits default view=horizontal
+    docked_qs = urlencode({"view": "vertical", "split": "62", "rect": "10,20,400,300", **shared_settings})
+    resp = client.get(f"/places/label?{docked_qs}")
     assert resp.status_code == 302
-    got = parse_qs(urlsplit(resp.headers["Location"]).query)
-    assert got == {
+    expected_docked = {
         "view": ["vertical"],
-        "float": ["1"],
         "split": ["62"],
-        "rect": ["120,80,520,410"],
-        "style": ["esri-satellite"],
+        "style": ["https://tiles.openfreemap.org/styles/bright"],
         "thematic": ["openfreemap-liberty"],
         "satellite": ["esri-satellite"],
         "hl": ["0"],
@@ -482,6 +477,30 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
         "pin": ["1"],
         "actions": [actions_json],
     }
+    assert parse_qs(urlsplit(resp.headers["Location"]).query) == expected_docked
+
+    # Default view=horizontal is omitted canonically
+    horiz_resp = client.get("/places/label?view=horizontal&split=55")
+    assert horiz_resp.status_code == 302
+    assert parse_qs(urlsplit(horiz_resp.headers["Location"]).query) == {"split": ["55"]}
+
+    # Floating state: keeps rect, strips split
+    float_qs = urlencode({"view": "vertical", "float": "1", "split": "62", "rect": "120,80,520,410", **shared_settings})
+    float_resp = client.get(f"/places/label?{float_qs}")
+    assert float_resp.status_code == 302
+    expected_float = {
+        "view": ["vertical"],
+        "float": ["1"],
+        "rect": ["120,80,520,410"],
+        "style": ["https://tiles.openfreemap.org/styles/bright"],
+        "thematic": ["openfreemap-liberty"],
+        "satellite": ["esri-satellite"],
+        "hl": ["0"],
+        "hl_color": ["3b82f6"],
+        "pin": ["1"],
+        "actions": [actions_json],
+    }
+    assert parse_qs(urlsplit(float_resp.headers["Location"]).query) == expected_float
 
     # Empty actions=[] persists across redirects
     empty_resp = client.get("/places/label?actions=[]")
@@ -497,12 +516,21 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
         "style": ["osm-vector"],
     }
 
-    # Invalid params are strictly rejected and omitted from redirects
+    # Fresh browser session (MissingDataset) forwards validated Places URL state into /places/
+    fresh_client = app.test_client()
+    missing_resp = fresh_client.get("/places/label?view=vertical&hl=0&actions=[]&style=javascript:alert(1)")
+    assert missing_resp.status_code == 302
+    missing_parsed = urlsplit(missing_resp.headers["Location"])
+    assert missing_parsed.path == "/places/"
+    assert parse_qs(missing_parsed.query) == {"view": ["vertical"], "hl": ["0"], "actions": ["[]"]}
+
+    # Invalid params (including unsafe style URLs and non-ASCII digits in rect) are strictly rejected
     bad_qs = urlencode({
         "view": "bogus",
         "float": "2",
         "split": "99",
         "rect": "-10,20,300,200",
+        "style": "javascript:alert(1)",
         "thematic": "bad/style!",
         "satellite": "BAD_UPPER",
         "hl": "1",
@@ -514,6 +542,15 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     assert bad_resp.status_code == 302
     assert urlsplit(bad_resp.headers["Location"]).query == ""
 
+    for bad_style in ("https://", "bad style", "data:text/html,hi", "http://[::1"):
+        r = client.get(f"/places/label?{urlencode({'style': bad_style})}")
+        assert r.status_code == 302
+        assert urlsplit(r.headers["Location"]).query == ""
+
+    unicode_rect = client.get(f"/places/label?{urlencode({'float': '1', 'rect': '١٢,٣٤,٥٦,٧٨'})}")
+    assert unicode_rect.status_code == 302
+    assert parse_qs(urlsplit(unicode_rect.headers["Location"]).query) == {"float": ["1"]}
+
     # Oversized actions (> 4096 chars) and invalid JSON are rejected
     too_long = "[" + ",".join('"x"' for _ in range(1200)) + "]"
     assert len(too_long) > 4096
@@ -523,12 +560,23 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
 
     key = DEFAULT_KEYS[0]
     post = client.post(
-        f"/places/store-label?{full_qs}",
+        f"/places/store-label?{float_qs}",
         data={**key_form(key), "label": MATCH},
     )
     assert post.status_code == 303
-    post_got = parse_qs(urlsplit(post.headers["Location"]).query)
-    assert post_got == got
+    assert parse_qs(urlsplit(post.headers["Location"]).query) == expected_float
+
+    # Chooser and completion/status pages preserve URL state on Places links
+    index_html = fresh_client.get("/").get_data(as_text=True)
+    assert 'href="/places/"' in index_html and "data-preserve-state" in index_html
+    error_html = client.get("/places/label/meta:missing/osm:missing").get_data(as_text=True)
+    assert "data-preserve-state" in error_html
+    info_html = client.get("/places/batch").get_data(as_text=True)
+    assert "data-preserve-state" in info_html
+    for k in DEFAULT_KEYS:
+        client.post("/places/store-label", data={**key_form(k), "label": MATCH})
+    success_html = client.get("/places/label").get_data(as_text=True)
+    assert "All Places Labeled" in success_html and "data-preserve-state" in success_html
 
 
 def test_places_ui_uses_zero_localstorage():
