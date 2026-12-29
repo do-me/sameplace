@@ -47,7 +47,7 @@
 
 <div class="sp-shell">
   <header class="sp-topbar">
-    <a href="{{ feature_url('labeling.home_pair') }}" class="sp-brand" title="Back to Places setup">
+    <a href="{{ feature_url('labeling.home_pair') }}" data-preserve-state class="sp-brand" title="Back to Places setup">
       <span>sameplace</span>
       <span class="sp-brand-sub">/ Places</span>
     </a>
@@ -220,7 +220,7 @@
         <button type="button" id="sp-lookup-reset" class="sp-mini-btn">Reset defaults</button>
       </div>
 
-      <ul id="sp-lookup-list" class="sp-lookup-list" aria-label="Active lookup buttons"></ul>
+      <div id="sp-lookup-list" class="sp-lookup-list" aria-label="Active lookup buttons"></div>
 
       <form id="sp-lookup-add-form" class="sp-lookup-form" novalidate>
         <select id="sp-lookup-preset" class="sp-select sp-setting-select" aria-label="Add button preset"></select>
@@ -245,6 +245,23 @@
                  placeholder="Label"
                  maxlength="40"
                  aria-label="Button label" />
+          <select id="sp-lookup-place"
+                  class="sp-select sp-lookup-place-select"
+                  aria-label="Button placement"
+                  title="Where to place this button">
+            <option value="record" selected>Record</option>
+            <option value="name">Name</option>
+            <option value="address">Address</option>
+            <option value="taxonomy">Taxonomy</option>
+            <option value="phone">Phone</option>
+            <option value="website">Website</option>
+            <option value="socials">Socials</option>
+            <option value="email">Email</option>
+            <option value="brand">Brand</option>
+            <option value="confidence">Confidence</option>
+            <option value="operating_status">Status</option>
+            <option value="provider">Provider</option>
+          </select>
         </div>
 
         <div id="sp-icon-picker" class="sp-icon-picker" role="dialog" aria-label="Choose icon or emoji" hidden>

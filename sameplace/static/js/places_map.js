@@ -9,10 +9,6 @@
 (function () {
   'use strict';
 
-  const STORAGE_STYLE_KEY = 'sameplace.places.mapStyle';
-  const STORAGE_DEFAULT_THEMATIC_KEY = 'sameplace.places.defaultThematicStyle';
-  const STORAGE_DEFAULT_SATELLITE_KEY = 'sameplace.places.defaultSatelliteStyle';
-  const STORAGE_CUSTOM_URL_KEY = 'sameplace.places.customStyleUrl';
   const DEFAULT_THEMATIC_ID = 'osm-vector';
   const DEFAULT_SATELLITE_ID = 'esri-hybrid';
 
@@ -177,28 +173,26 @@
     return fallback;
   }
 
-  function getValidDefaultId(storageKey, kind, fallbackId) {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw && BASEMAPS.some((b) => b.id === raw && b.kind === kind)) {
-        return raw;
-      }
-    } catch {
-      // ignore
+  function getValidUrlBasemapId(paramName, kind, fallbackId) {
+    const raw = window.SameplaceState
+      ? window.SameplaceState.getParam(paramName)
+      : new URLSearchParams(window.location.search).get(paramName);
+    if (raw && BASEMAPS.some((b) => b.id === raw && b.kind === kind)) {
+      return raw;
     }
     return fallbackId;
   }
 
   function populateBasemapSelect(selectEl, kind, selectedId) {
     if (!selectEl) return;
-    selectEl.innerHTML = '';
-    BASEMAPS.filter((b) => b.kind === kind).forEach((b) => {
+    const options = BASEMAPS.filter((b) => b.kind === kind).map((b) => {
       const opt = document.createElement('option');
       opt.value = b.id;
       opt.textContent = b.name;
       opt.selected = b.id === selectedId;
-      selectEl.appendChild(opt);
+      return opt;
     });
+    selectEl.replaceChildren(...options);
   }
 
   function buildPinEl(letter, color) {
@@ -244,17 +238,11 @@
     const midLon = (cfg.a.lon + cfg.b.lon) / 2;
     const distM = Number(cfg.distance_m || 0);
 
-    const urlStyle = interactive ? new URLSearchParams(window.location.search).get('style') : null;
-    let defaultThematicId = getValidDefaultId(STORAGE_DEFAULT_THEMATIC_KEY, 'street', DEFAULT_THEMATIC_ID);
-    let defaultSatelliteId = getValidDefaultId(STORAGE_DEFAULT_SATELLITE_KEY, 'satellite', DEFAULT_SATELLITE_ID);
-    let savedId = null;
-    let customUrl = '';
-    try {
-      savedId = localStorage.getItem(STORAGE_STYLE_KEY);
-      customUrl = localStorage.getItem(STORAGE_CUSTOM_URL_KEY) || '';
-    } catch {
-      // ignore storage errors
-    }
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlStyle = interactive ? urlParams.get('style') : null;
+    let defaultThematicId = getValidUrlBasemapId('thematic', 'street', DEFAULT_THEMATIC_ID);
+    let defaultSatelliteId = getValidUrlBasemapId('satellite', 'satellite', DEFAULT_SATELLITE_ID);
+    let customUrl = urlStyle && /^https?:\/\//i.test(urlStyle) ? urlStyle : '';
 
     function resolveStyle(id) {
       if (id && /^https?:\/\//i.test(id)) {
@@ -271,12 +259,20 @@
       );
     }
 
+    function styleParamFor(entry) {
+      if (entry.id === 'custom') return entry.style;
+      return entry.id === defaultThematicId ? null : entry.id;
+    }
+
     let activeEntry = interactive
-      ? resolveStyle(urlStyle || savedId || defaultThematicId)
+      ? resolveStyle(urlStyle || defaultThematicId)
       : resolveStyle(defaultThematicId);
     if (interactive) {
-      const styleParam = activeEntry.id === 'custom' ? activeEntry.style : activeEntry.id;
-      window.SameplaceState?.setParams({ style: styleParam });
+      window.SameplaceState?.setParams({
+        thematic: defaultThematicId === DEFAULT_THEMATIC_ID ? null : defaultThematicId,
+        satellite: defaultSatelliteId === DEFAULT_SATELLITE_ID ? null : defaultSatelliteId,
+        style: styleParamFor(activeEntry),
+      });
     }
 
     const map = new window.maplibregl.Map({
@@ -295,13 +291,7 @@
       const next = resolveStyle(styleId);
       activeEntry = next;
       if (persist && interactive) {
-        try {
-          localStorage.setItem(STORAGE_STYLE_KEY, next.id);
-        } catch {
-          // ignore
-        }
-        const styleParam = next.id === 'custom' ? next.style : next.id;
-        window.SameplaceState?.setParams({ style: styleParam });
+        window.SameplaceState?.setParams({ style: styleParamFor(next) });
       }
       map.setStyle(next.style);
       syncInteractiveControls();
@@ -588,9 +578,18 @@
       if (kind === 'street') defaultThematicId = nextId;
       else if (kind === 'satellite') defaultSatelliteId = nextId;
       else return;
+      const defaultUpdates = {
+        thematic: defaultThematicId === DEFAULT_THEMATIC_ID ? null : defaultThematicId,
+        satellite: defaultSatelliteId === DEFAULT_SATELLITE_ID ? null : defaultSatelliteId,
+      };
       if (activeEntry.kind === kind) {
-        applyStyle(nextId, true);
+        const next = resolveStyle(nextId);
+        activeEntry = next;
+        window.SameplaceState?.setParams({ ...defaultUpdates, style: styleParamFor(next) });
+        map.setStyle(next.style);
+        syncInteractiveControls();
       } else {
+        window.SameplaceState?.setParams({ ...defaultUpdates, style: styleParamFor(activeEntry) });
         updateQuickToggle();
       }
     }
@@ -628,11 +627,6 @@
       const url = customInput.value.trim();
       if (!url || !/^https?:\/\//i.test(url)) return;
       customUrl = url;
-      try {
-        localStorage.setItem(STORAGE_CUSTOM_URL_KEY, url);
-      } catch {
-        // ignore
-      }
       applyStyle('custom', true);
       closeLayersPanel();
     });
@@ -657,32 +651,32 @@
     const configs = [
       {
         selectId: 'sp-setting-thematic-basemap',
-        storageKey: STORAGE_DEFAULT_THEMATIC_KEY,
+        paramKey: 'thematic',
         kind: 'street',
         fallbackId: DEFAULT_THEMATIC_ID,
       },
       {
         selectId: 'sp-setting-satellite-basemap',
-        storageKey: STORAGE_DEFAULT_SATELLITE_KEY,
+        paramKey: 'satellite',
         kind: 'satellite',
         fallbackId: DEFAULT_SATELLITE_ID,
       },
     ];
 
-    configs.forEach(({ selectId, storageKey, kind, fallbackId }) => {
+    configs.forEach(({ selectId, paramKey, kind, fallbackId }) => {
       const selectEl = document.getElementById(selectId);
       if (!selectEl) return;
-      const selectedId = getValidDefaultId(storageKey, kind, fallbackId);
+      const selectedId = getValidUrlBasemapId(paramKey, kind, fallbackId);
       populateBasemapSelect(selectEl, kind, selectedId);
       selectEl.addEventListener('change', () => {
         const nextId = selectEl.value;
         if (!BASEMAPS.some((b) => b.id === nextId && b.kind === kind)) return;
-        try {
-          localStorage.setItem(storageKey, nextId);
-        } catch {
-          // ignore
+        const ctrl = getController();
+        if (ctrl?.setDefaultBasemap) {
+          ctrl.setDefaultBasemap(kind, nextId);
+        } else {
+          window.SameplaceState?.setParams({ [paramKey]: nextId === fallbackId ? null : nextId });
         }
-        getController()?.setDefaultBasemap?.(kind, nextId);
       });
     });
   }

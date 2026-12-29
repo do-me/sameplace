@@ -285,6 +285,9 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'id="sp-lookup-list"',
         'id="sp-lookup-add-form"',
         'id="sp-lookup-preset"',
+        'id="sp-lookup-place"',
+        '<option value="address">Address</option>',
+        '<option value="operating_status">Status</option>',
         'id="sp-lookup-icon-btn"',
         'id="sp-icon-picker"',
         'id="sp-picker-tab-icons"',
@@ -292,6 +295,11 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'id="sp-emoji-input"',
         'id="sp-lookup-url"',
         'id="sp-lookup-reset"',
+        'data-preserve-state class="sp-brand"',
+        'class="sp-cell-tools"',
+        'class="sp-cell-actions"',
+        'data-field="address" data-rec-letter="A" data-rec-num="1"',
+        'data-field="provider" data-rec-letter="B" data-rec-num="2"',
     ):
         assert expected in page
 
@@ -301,7 +309,7 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
     assert 'id="sp-lookup-glyph"' not in page
 
     # Structural check: sp-rec-actions live inside <th> with abbr="Record A"/"Record B" and hold NO copy buttons;
-    # per-cell .sp-cell-copy buttons live inside <td> cells (never inside .sp-rec-actions)
+    # per-cell .sp-cell-copy buttons and .sp-cell-actions slots live inside data-field <td> cells
     from html.parser import HTMLParser
 
     class TableStructureParser(HTMLParser):
@@ -312,10 +320,16 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
             self.name_td_has_actions = False
             self.copy_in_rec_actions = False
             self.cell_copy_count = 0
+            self.cell_action_slots = 0
+            self.field_tds = []
 
         def handle_starttag(self, tag, attrs):
             attr_map = dict(attrs)
             classes = set((attr_map.get("class") or "").split())
+            if tag == "td" and "data-field" in attr_map:
+                self.field_tds.append(
+                    (attr_map["data-field"], attr_map.get("data-rec-letter"), attr_map.get("data-rec-num"))
+                )
             if "sp-rec-actions" in classes:
                 th_ancestor = next((a for t, a in reversed(self.stack) if t == "th"), None)
                 td_ancestor = next((a for t, a in reversed(self.stack) if t == "td"), None)
@@ -327,6 +341,8 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
                     self.copy_in_rec_actions = True
             if "sp-cell-copy" in classes:
                 self.cell_copy_count += 1
+            if "sp-cell-actions" in classes:
+                self.cell_action_slots += 1
             self.stack.append((tag, attr_map))
 
         def handle_endtag(self, tag):
@@ -347,6 +363,14 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
     assert not parser.copy_in_rec_actions
     # All 11 attributes are populated for both A and B in both Horizontal and Vertical tables (11 * 2 * 2 = 44)
     assert parser.cell_copy_count == 44
+    assert parser.cell_action_slots == 44
+    assert len(parser.field_tds) == 44
+    expected_fields = {
+        "name", "address", "taxonomy", "phone", "website", "socials",
+        "email", "brand", "confidence", "operating_status", "provider",
+    }
+    assert {f for f, _, _ in parser.field_tds} == expected_fields
+    assert all((ltr, num) in {("A", "1"), ("B", "2")} for _, ltr, num in parser.field_tds)
 
     # Both horizontal and vertical tables embed lookup icons inside the Record cell, not Name
     assert page.count('class="sp-rec-actions"') == 4
@@ -422,33 +446,103 @@ def test_places_ui_missing_name_omits_translate_and_copy(write_pairs):
 
 
 def test_places_ui_state_url_params_preserved_across_redirects(app, client):
-    resp = client.get("/places/label?view=vertical&style=openfreemap-liberty&split=60")
-    assert resp.status_code == 302
-    assert "view=vertical" in resp.headers["Location"]
-    assert "style=openfreemap-liberty" in resp.headers["Location"]
-    assert "split=60" in resp.headers["Location"]
+    import json
+    from urllib.parse import parse_qs, urlencode
 
-    float_resp = client.get("/places/label?view=horizontal&float=1&style=osm-vector")
-    assert float_resp.status_code == 302
-    assert "view=horizontal" in float_resp.headers["Location"]
-    assert "float=1" in float_resp.headers["Location"]
+    actions_json = json.dumps([
+        {"label": "OSM", "icon": "map", "place": "address", "url": "https://www.openstreetmap.org/?mlat={lat}&mlon={lon}"}
+    ])
+    full_qs = urlencode({
+        "view": "vertical",
+        "float": "1",
+        "split": "62",
+        "rect": "120,80,520,410",
+        "style": "esri-satellite",
+        "thematic": "openfreemap-liberty",
+        "satellite": "esri-satellite",
+        "hl": "0",
+        "hl_color": "3B82F6",
+        "pin": "1",
+        "actions": actions_json,
+    })
+
+    resp = client.get(f"/places/label?{full_qs}")
+    assert resp.status_code == 302
+    got = parse_qs(urlsplit(resp.headers["Location"]).query)
+    assert got == {
+        "view": ["vertical"],
+        "float": ["1"],
+        "split": ["62"],
+        "rect": ["120,80,520,410"],
+        "style": ["esri-satellite"],
+        "thematic": ["openfreemap-liberty"],
+        "satellite": ["esri-satellite"],
+        "hl": ["0"],
+        "hl_color": ["3b82f6"],
+        "pin": ["1"],
+        "actions": [actions_json],
+    }
+
+    # Empty actions=[] persists across redirects
+    empty_resp = client.get("/places/label?actions=[]")
+    assert empty_resp.status_code == 302
+    assert parse_qs(urlsplit(empty_resp.headers["Location"]).query) == {"actions": ["[]"]}
 
     # Legacy ?view=overlay normalizes cleanly to view=vertical&float=1
     overlay_resp = client.get("/places/label?view=overlay&style=osm-vector")
     assert overlay_resp.status_code == 302
-    assert "view=vertical" in overlay_resp.headers["Location"]
-    assert "float=1" in overlay_resp.headers["Location"]
+    assert parse_qs(urlsplit(overlay_resp.headers["Location"]).query) == {
+        "view": ["vertical"],
+        "float": ["1"],
+        "style": ["osm-vector"],
+    }
+
+    # Invalid params are strictly rejected and omitted from redirects
+    bad_qs = urlencode({
+        "view": "bogus",
+        "float": "2",
+        "split": "99",
+        "rect": "-10,20,300,200",
+        "thematic": "bad/style!",
+        "satellite": "BAD_UPPER",
+        "hl": "1",
+        "hl_color": "#3b82f6",
+        "pin": "true",
+        "actions": '{"not":"a-list"}',
+    })
+    bad_resp = client.get(f"/places/label?{bad_qs}")
+    assert bad_resp.status_code == 302
+    assert urlsplit(bad_resp.headers["Location"]).query == ""
+
+    # Oversized actions (> 4096 chars) and invalid JSON are rejected
+    too_long = "[" + ",".join('"x"' for _ in range(1200)) + "]"
+    assert len(too_long) > 4096
+    long_resp = client.get(f"/places/label?{urlencode({'actions': too_long})}")
+    assert long_resp.status_code == 302
+    assert urlsplit(long_resp.headers["Location"]).query == ""
 
     key = DEFAULT_KEYS[0]
     post = client.post(
-        "/places/store-label?view=horizontal&float=1&style=esri-hybrid&split=55",
+        f"/places/store-label?{full_qs}",
         data={**key_form(key), "label": MATCH},
     )
     assert post.status_code == 303
-    assert "view=horizontal" in post.headers["Location"]
-    assert "float=1" in post.headers["Location"]
-    assert "style=esri-hybrid" in post.headers["Location"]
-    assert "split=55" in post.headers["Location"]
+    post_got = parse_qs(urlsplit(post.headers["Location"]).query)
+    assert post_got == got
+
+
+def test_places_ui_uses_zero_localstorage():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "sameplace"
+    for rel in (
+        "templates/base.html",
+        "templates/labeling_base.html",
+        "templates/tutorial_places_pair.html",
+        "static/js/places_ui.js",
+        "static/js/places_map.js",
+    ):
+        assert "localStorage" not in (root / rel).read_text(encoding="utf-8"), f"localStorage found in {rel}"
 
 
 def test_places_stats_button_shows_count_and_kappa_even_outside_top5(app, client):

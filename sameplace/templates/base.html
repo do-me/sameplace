@@ -33,14 +33,15 @@
         window.__sameplaceMatchInk = matchInk;
         try {
           var root = document.documentElement;
-          var hl = localStorage.getItem('sameplace.places.highlightMatches');
-          if (hl === 'false' || hl === '0' || hl === 'off') root.dataset.highlightMatches = 'off';
-          var mc = localStorage.getItem('sameplace.places.matchColor');
-          if (mc && /^#[0-9a-f]{6}$/i.test(mc) && mc.toLowerCase() !== DEFAULT_MATCH_COLOR) {
-            root.style.setProperty('--sp-same-color', mc.toLowerCase());
-            root.style.setProperty('--sp-same-ink', matchInk(mc));
+          var params = new URLSearchParams(window.location.search);
+          if (params.get('hl') === '0') root.dataset.highlightMatches = 'off';
+          var mc = (params.get('hl_color') || '').trim().toLowerCase();
+          if (/^[0-9a-f]{6}$/.test(mc) && ('#' + mc) !== DEFAULT_MATCH_COLOR) {
+            var hex = '#' + mc;
+            root.style.setProperty('--sp-same-color', hex);
+            root.style.setProperty('--sp-same-ink', matchInk(hex));
           }
-          if (localStorage.getItem('sameplace.places.pinLeaderboard') === 'true') {
+          if (params.get('pin') === '1') {
             root.dataset.pinLeaderboard = 'on';
           }
         } catch (e) {}

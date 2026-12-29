@@ -162,7 +162,8 @@ def inject_helpers():
 def root():
     ft = current_app.config.get("DEFAULT_FEATURE_TYPE")
     if ft in ["buildings", "places"]:
-        return redirect(url_for("labeling.home_pair", ft=ft), code=302)
+        params = _ui_state_params(request.args) if ft == "places" else {}
+        return redirect(url_for("labeling.home_pair", ft=ft, **params), code=302)
 
     return render_template("index.html"), 200
 
@@ -567,22 +568,27 @@ def _format_notes(notes: dict) -> str:
     )
 
 
+_RECT_RE = re.compile(r"\d{1,5},\d{1,5},\d{1,5},\d{1,5}")
+_BASEMAP_ID_RE = re.compile(r"[a-z0-9-]{1,64}")
+_HEX_COLOR_RE = re.compile(r"[0-9a-fA-F]{6}")
+
+
 def _ui_state_params(mapping) -> Dict[str, str]:
-    """Extract persisted UI query params (view, float, style, split) if present and valid."""
+    """Extract validated UI query params for cross-navigation forwarding."""
     if not mapping:
         return {}
-    out = {}
+    out: Dict[str, str] = {}
+
     view = (mapping.get("view") or "").strip()
     if view in ("horizontal", "vertical"):
         out["view"] = view
     elif view == "overlay":
         out["view"] = "vertical"
         out["float"] = "1"
+
     if (mapping.get("float") or "").strip() == "1":
         out["float"] = "1"
-    style = (mapping.get("style") or "").strip()
-    if style and len(style) <= 500:
-        out["style"] = style
+
     split = (mapping.get("split") or "").strip()
     if split:
         try:
@@ -591,6 +597,38 @@ def _ui_state_params(mapping) -> Dict[str, str]:
                 out["split"] = f"{val:g}"
         except ValueError:
             pass
+
+    rect = (mapping.get("rect") or "").strip()
+    if rect and _RECT_RE.fullmatch(rect):
+        out["rect"] = rect
+
+    style = (mapping.get("style") or "").strip()
+    if style and len(style) <= 500 and not any(ord(c) < 32 or ord(c) == 127 for c in style):
+        out["style"] = style
+
+    for key in ("thematic", "satellite"):
+        val = (mapping.get(key) or "").strip()
+        if val and _BASEMAP_ID_RE.fullmatch(val):
+            out[key] = val
+
+    if (mapping.get("hl") or "").strip() == "0":
+        out["hl"] = "0"
+
+    hl_color = (mapping.get("hl_color") or "").strip()
+    if hl_color and _HEX_COLOR_RE.fullmatch(hl_color):
+        out["hl_color"] = hl_color.lower()
+
+    if (mapping.get("pin") or "").strip() == "1":
+        out["pin"] = "1"
+
+    actions = (mapping.get("actions") or "").strip()
+    if actions and len(actions) <= 4096:
+        try:
+            if isinstance(json.loads(actions), list):
+                out["actions"] = actions
+        except ValueError:
+            pass
+
     return out
 
 

@@ -8,21 +8,25 @@
 (function () {
   'use strict';
 
-  const STORAGE_LAYOUT_KEY = 'sameplace.places.layoutMode';
-  const STORAGE_FLOATING_KEY = 'sameplace.places.floating';
-  const STORAGE_FLOAT_RECT_PREFIX = 'sameplace.places.floatRect.';
-  const STORAGE_SPLIT_H_KEY = 'sameplace.places.splitHorizontalPct';
-  const STORAGE_SPLIT_V_KEY = 'sameplace.places.splitVerticalPct';
-  const STORAGE_HIGHLIGHT_KEY = 'sameplace.places.highlightMatches';
-  const STORAGE_MATCH_COLOR_KEY = 'sameplace.places.matchColor';
-  const STORAGE_PIN_LEADERBOARD_KEY = 'sameplace.places.pinLeaderboard';
-  const STORAGE_LOOKUP_ACTIONS_KEY = 'sameplace.places.lookupActions';
   const DEFAULT_MATCH_COLOR = '#16a34a';
   const DEFAULT_MATCH_INK = '#166534';
   const DEFAULT_VERTICAL_SPLIT = 60;
   const MAX_LOOKUP_ACTIONS = 12;
+  const MAX_ACTIONS_PARAM_LEN = 4096;
   const VALID_LAYOUTS = ['horizontal', 'vertical'];
-  const URL_STATE_KEYS = ['view', 'float', 'style', 'split'];
+  const URL_STATE_KEYS = [
+    'view',
+    'float',
+    'split',
+    'rect',
+    'style',
+    'thematic',
+    'satellite',
+    'hl',
+    'hl_color',
+    'pin',
+    'actions',
+  ];
   const DEFAULT_GUIDE_URL = 'https://docs.overturemaps.org/guides/places/labeling-guide/';
 
   /* ---------- URL Query Param State Sync ---------- */
@@ -56,7 +60,7 @@
       const current = new URLSearchParams(window.location.search);
       URL_STATE_KEYS.forEach((k) => {
         const v = current.get(k);
-        if (v) url.searchParams.set(k, v);
+        if (v !== null && v !== '') url.searchParams.set(k, v);
         else url.searchParams.delete(k);
       });
       return `${url.pathname}${url.search}${url.hash}`;
@@ -334,17 +338,11 @@
     const resetBtn = document.getElementById('sp-setting-match-color-reset');
     applySwitchFallback(toggle);
 
-    let enabled = true;
+    let enabled = SameplaceState.getParam('hl') !== '0';
     let color = DEFAULT_MATCH_COLOR;
-    try {
-      const raw = localStorage.getItem(STORAGE_HIGHLIGHT_KEY);
-      if (raw === 'false' || raw === '0' || raw === 'off') enabled = false;
-      const savedColor = localStorage.getItem(STORAGE_MATCH_COLOR_KEY);
-      if (savedColor && /^#[0-9a-f]{6}$/i.test(savedColor)) {
-        color = savedColor.toLowerCase();
-      }
-    } catch {
-      // ignore
+    const rawColor = (SameplaceState.getParam('hl_color') || '').trim().toLowerCase();
+    if (/^[0-9a-f]{6}$/.test(rawColor)) {
+      color = `#${rawColor}`;
     }
 
     function syncControls() {
@@ -370,12 +368,9 @@
         root.style.setProperty('--sp-same-ink', computeMatchInk(color));
       }
       if (persist) {
-        try {
-          if (color === DEFAULT_MATCH_COLOR) localStorage.removeItem(STORAGE_MATCH_COLOR_KEY);
-          else localStorage.setItem(STORAGE_MATCH_COLOR_KEY, color);
-        } catch {
-          // ignore
-        }
+        SameplaceState.setParams({
+          hl_color: color === DEFAULT_MATCH_COLOR ? null : color.slice(1),
+        });
       }
       syncControls();
     }
@@ -385,17 +380,23 @@
       if (enabled) delete root.dataset.highlightMatches;
       else root.dataset.highlightMatches = 'off';
       if (persist) {
-        try {
-          localStorage.setItem(STORAGE_HIGHLIGHT_KEY, String(enabled));
-        } catch {
-          // ignore
-        }
+        SameplaceState.setParams({ hl: enabled ? null : '0' });
       }
       syncControls();
     }
 
     applyColor(color, false);
     applyToggle(enabled, false);
+    if (toggle) {
+      if (SameplaceState.getParam('hl') !== null && enabled) {
+        SameplaceState.setParams({ hl: null });
+      }
+      if (SameplaceState.getParam('hl_color') !== null) {
+        SameplaceState.setParams({
+          hl_color: color === DEFAULT_MATCH_COLOR ? null : color.slice(1),
+        });
+      }
+    }
 
     if (toggle) {
       toggle.addEventListener('change', () => applyToggle(toggle.checked, true));
@@ -416,12 +417,7 @@
     const unpinBtn = document.getElementById('sp-unpin-leaderboard');
     applySwitchFallback(toggle);
 
-    let pinned = false;
-    try {
-      pinned = localStorage.getItem(STORAGE_PIN_LEADERBOARD_KEY) === 'true';
-    } catch {
-      // ignore
-    }
+    let pinned = SameplaceState.getParam('pin') === '1';
 
     function apply(nextPinned, persist) {
       pinned = Boolean(nextPinned);
@@ -429,16 +425,14 @@
       else delete root.dataset.pinLeaderboard;
       if (toggle) toggle.checked = pinned;
       if (persist) {
-        try {
-          if (pinned) localStorage.setItem(STORAGE_PIN_LEADERBOARD_KEY, 'true');
-          else localStorage.removeItem(STORAGE_PIN_LEADERBOARD_KEY);
-        } catch {
-          // ignore
-        }
+        SameplaceState.setParams({ pin: pinned ? '1' : null });
       }
     }
 
     apply(pinned, false);
+    if (toggle && SameplaceState.getParam('pin') !== null && !pinned) {
+      SameplaceState.setParams({ pin: null });
+    }
     if (toggle) {
       toggle.addEventListener('change', () => apply(toggle.checked, true));
     }
@@ -704,18 +698,36 @@
     },
   ];
 
+  const LOOKUP_PLACEMENTS = [
+    { id: 'record', label: 'Record' },
+    { id: 'name', label: 'Name' },
+    { id: 'address', label: 'Address' },
+    { id: 'taxonomy', label: 'Taxonomy' },
+    { id: 'phone', label: 'Phone' },
+    { id: 'website', label: 'Website' },
+    { id: 'socials', label: 'Socials' },
+    { id: 'email', label: 'Email' },
+    { id: 'brand', label: 'Brand' },
+    { id: 'confidence', label: 'Confidence' },
+    { id: 'operating_status', label: 'Status' },
+    { id: 'provider', label: 'Provider' },
+  ];
+  const VALID_LOOKUP_PLACEMENTS = new Set(LOOKUP_PLACEMENTS.map((p) => p.id));
+
   const DEFAULT_LOOKUP_ACTIONS = [
-    LOOKUP_PRESET_GROUPS[0].items[0],
-    { ...LOOKUP_PRESET_GROUPS[1].items[0], label: 'Web Search' },
-    { ...LOOKUP_PRESET_GROUPS[2].items[0], label: 'Street View' },
-    { ...LOOKUP_PRESET_GROUPS[3].items[0], label: 'Translate' },
+    { ...LOOKUP_PRESET_GROUPS[0].items[0], place: 'record' },
+    { ...LOOKUP_PRESET_GROUPS[1].items[0], label: 'Web Search', place: 'record' },
+    { ...LOOKUP_PRESET_GROUPS[2].items[0], label: 'Street View', place: 'record' },
+    { ...LOOKUP_PRESET_GROUPS[3].items[0], label: 'Translate', place: 'record' },
   ];
 
   const ALLOWED_LOOKUP_PLACEHOLDERS = new Set([
     'name', 'address', 'query', 'web_query', 'lat', 'lon',
     'phone', 'email', 'website', 'brand', 'provider', 'id',
   ]);
-  const REQUIRED_LOOKUP_PLACEHOLDERS = new Set(['name', 'web_query', 'phone', 'email', 'website', 'brand']);
+  const REQUIRED_LOOKUP_PLACEHOLDERS = new Set([
+    'name', 'address', 'web_query', 'phone', 'email', 'website', 'brand',
+  ]);
   const LOOKUP_URL_CHARS_RE = /^https?:\/\/[^\s\u0000-\u001f\u007f]+$/i;
   const glyphSegmenter =
     typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
@@ -783,7 +795,18 @@
     if (!label || !isValidLookupUrl(url)) return null;
     const icon = Object.prototype.hasOwnProperty.call(LOOKUP_ICONS, raw.icon) ? raw.icon : 'link';
     const glyph = sanitizeGlyph(raw.glyph);
-    return glyph ? { label, icon, glyph, url } : { label, icon, url };
+    const place = VALID_LOOKUP_PLACEMENTS.has(raw.place) ? raw.place : 'record';
+    const out = { label, icon, place, url };
+    if (glyph) out.glyph = glyph;
+    return out;
+  }
+
+  function serializeAction(action) {
+    const out = { label: action.label, icon: action.icon };
+    if (action.glyph) out.glyph = action.glyph;
+    if (action.place && action.place !== 'record') out.place = action.place;
+    out.url = action.url;
+    return out;
   }
 
   function cloneDefaults() {
@@ -794,13 +817,19 @@
     if (actions.length !== DEFAULT_LOOKUP_ACTIONS.length) return false;
     return actions.every((a, i) => {
       const d = DEFAULT_LOOKUP_ACTIONS[i];
-      return a.label === d.label && a.icon === d.icon && a.url === d.url && !a.glyph;
+      return (
+        a.label === d.label &&
+        a.icon === d.icon &&
+        a.url === d.url &&
+        !a.glyph &&
+        (a.place || 'record') === 'record'
+      );
     });
   }
 
-  function loadStoredLookupActions() {
+  function loadUrlLookupActions() {
     try {
-      const raw = localStorage.getItem(STORAGE_LOOKUP_ACTIONS_KEY);
+      const raw = SameplaceState.getParam('actions');
       if (raw === null) return { actions: cloneDefaults(), hasCustom: false };
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return { actions: cloneDefaults(), hasCustom: false };
@@ -864,6 +893,7 @@
     const form = document.getElementById('sp-lookup-add-form');
     const presetSel = document.getElementById('sp-lookup-preset');
     const labelInput = document.getElementById('sp-lookup-label');
+    const placeSel = document.getElementById('sp-lookup-place');
     const iconBtn = document.getElementById('sp-lookup-icon-btn');
     const iconPreview = document.getElementById('sp-lookup-icon-preview');
     const pickerEl = document.getElementById('sp-icon-picker');
@@ -888,7 +918,7 @@
       }
     }
 
-    const loaded = loadStoredLookupActions();
+    const loaded = loadUrlLookupActions();
     let actions = loaded.actions;
     let selectedIcon = 'link';
     let selectedGlyph = '';
@@ -1132,43 +1162,64 @@
       );
     }
 
-    function renderRecordButtons() {
+    function buildActionLink(action, letter, rec) {
+      const href = resolveLookupUrl(action.url, rec);
+      if (!href) return null;
+      const a = document.createElement('a');
+      a.className = 'sp-icon-link';
+      a.href = href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      const desc = `${action.label} (Record ${letter})`;
+      a.title = desc;
+      a.setAttribute('aria-label', desc);
+      a.appendChild(createActionGraphic(action));
+      return a;
+    }
+
+    function renderRecordActions() {
       if (!records) return;
+      const byPlace = new Map();
+      actions.forEach((action) => {
+        const place = action.place || 'record';
+        if (!byPlace.has(place)) byPlace.set(place, []);
+        byPlace.get(place).push(action);
+      });
+
+      const recordList = byPlace.get('record') || [];
       document.querySelectorAll('.sp-rec-actions[data-rec-letter]').forEach((container) => {
         const letter = container.dataset.recLetter;
         const rec = records[letter];
         if (!rec) return;
-        container.textContent = '';
+        const nodes = recordList.map((action) => buildActionLink(action, letter, rec)).filter(Boolean);
+        container.replaceChildren(...nodes);
+      });
 
-        actions.forEach((action) => {
-          const href = resolveLookupUrl(action.url, rec);
-          if (!href) return;
-          const a = document.createElement('a');
-          a.className = 'sp-icon-link';
-          a.href = href;
-          a.target = '_blank';
-          a.rel = 'noopener noreferrer';
-          const desc = `${action.label} (Record ${letter})`;
-          a.title = desc;
-          a.setAttribute('aria-label', desc);
-          a.appendChild(createActionGraphic(action));
-          container.appendChild(a);
-        });
+      document.querySelectorAll('td[data-field][data-rec-letter]').forEach((td) => {
+        const slot = td.querySelector('.sp-cell-actions');
+        if (!slot) return;
+        const field = td.dataset.field;
+        const letter = td.dataset.recLetter;
+        const rec = records[letter];
+        const fieldList = byPlace.get(field) || [];
+        if (!rec || !fieldList.length) {
+          slot.replaceChildren();
+          return;
+        }
+        const nodes = fieldList.map((action) => buildActionLink(action, letter, rec)).filter(Boolean);
+        slot.replaceChildren(...nodes);
       });
     }
 
+    function serializeActionsParam(list) {
+      if (isDefaultActionList(list)) return null;
+      return JSON.stringify(list.map(serializeAction));
+    }
+
     function persistAndRender() {
-      try {
-        if (isDefaultActionList(actions)) {
-          localStorage.removeItem(STORAGE_LOOKUP_ACTIONS_KEY);
-        } else {
-          localStorage.setItem(STORAGE_LOOKUP_ACTIONS_KEY, JSON.stringify(actions));
-        }
-      } catch {
-        // ignore
-      }
+      SameplaceState.setParams({ actions: serializeActionsParam(actions) });
       renderSettingsList();
-      renderRecordButtons();
+      renderRecordActions();
     }
 
     function makeMiniBtn(text, title, ariaLabel, role, disabled, onClick) {
@@ -1184,17 +1235,34 @@
       return btn;
     }
 
-    function restoreListFocus(targetIdx, preferredRole) {
+    function restoreListFocus({ actionIdx = null, place = null, subIdx = 0, preferredRole = 'del' }) {
       if (!listEl) return;
-      const rows = listEl.querySelectorAll('.sp-lookup-item');
-      if (!rows.length) {
+      let row = null;
+      if (actionIdx !== null) {
+        row = listEl.querySelector(`.sp-lookup-item[data-action-idx="${actionIdx}"]`);
+      }
+      if (!row && place) {
+        const groupRows = listEl.querySelectorAll(
+          `.sp-lookup-group[data-lookup-place="${place}"] .sp-lookup-item`
+        );
+        if (groupRows.length) {
+          row = groupRows[Math.max(0, Math.min(groupRows.length - 1, subIdx))];
+        }
+      }
+      if (!row) {
+        const allRows = listEl.querySelectorAll('.sp-lookup-item');
+        if (allRows.length) row = allRows[0];
+      }
+      if (!row) {
         (presetSel || resetBtn)?.focus({ preventScroll: true });
         return;
       }
-      const row = rows[Math.max(0, Math.min(rows.length - 1, targetIdx))];
-      const order = [preferredRole, 'up', 'down', 'del'];
+      const order =
+        preferredRole === 'place'
+          ? ['place', 'up', 'down', 'del']
+          : [preferredRole, 'up', 'down', 'del', 'place'];
       for (const role of order) {
-        const candidate = row.querySelector(`button[data-btn-role="${role}"]:not(:disabled)`);
+        const candidate = row.querySelector(`[data-btn-role="${role}"]:not(:disabled)`);
         if (candidate) {
           candidate.focus({ preventScroll: true });
           return;
@@ -1202,64 +1270,136 @@
       }
     }
 
+    function makePlaceSelect(action, idx) {
+      const sel = document.createElement('select');
+      sel.className = 'sp-select sp-lookup-item-place';
+      sel.dataset.btnRole = 'place';
+      sel.setAttribute('aria-label', `Placement for ${action.label}`);
+      sel.title = `Move ${action.label} to another column`;
+      const currentPlace = action.place || 'record';
+      LOOKUP_PLACEMENTS.forEach((p) => {
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.label;
+        opt.selected = p.id === currentPlace;
+        sel.appendChild(opt);
+      });
+      sel.addEventListener('change', () => {
+        const nextPlace = sel.value;
+        if (!VALID_LOOKUP_PLACEMENTS.has(nextPlace) || nextPlace === currentPlace) return;
+        const candidate = actions.filter((_, i) => i !== idx);
+        candidate.push({ ...action, place: nextPlace });
+        const nextSerialized = serializeActionsParam(candidate);
+        if (nextSerialized && nextSerialized.length > MAX_ACTIONS_PARAM_LEN) {
+          showError(`Lookup buttons exceed URL limit (${MAX_ACTIONS_PARAM_LEN} characters).`);
+          sel.value = currentPlace;
+          return;
+        }
+        actions = candidate;
+        const newIdx = actions.length - 1;
+        showError('');
+        persistAndRender();
+        restoreListFocus({ actionIdx: newIdx, preferredRole: 'place' });
+      });
+      return sel;
+    }
+
     function renderSettingsList() {
       if (!listEl) return;
-      listEl.textContent = '';
       if (resetBtn) resetBtn.disabled = isDefaultActionList(actions);
 
       if (!actions.length) {
-        const empty = document.createElement('li');
+        const empty = document.createElement('p');
         empty.className = 'sp-lookup-empty';
         empty.textContent = 'No external lookup buttons. Add one below or reset defaults.';
-        listEl.appendChild(empty);
+        listEl.replaceChildren(empty);
         return;
       }
 
+      const indicesByPlace = new Map();
       actions.forEach((action, idx) => {
-        const li = document.createElement('li');
-        li.className = 'sp-lookup-item';
-
-        const iconBox = document.createElement('span');
-        iconBox.className = 'sp-lookup-item-icon';
-        iconBox.appendChild(createActionGraphic(action));
-
-        const info = document.createElement('div');
-        info.className = 'sp-lookup-item-info';
-        const lbl = document.createElement('span');
-        lbl.className = 'sp-lookup-item-label';
-        lbl.textContent = action.label;
-        const urlSpan = document.createElement('span');
-        urlSpan.className = 'sp-lookup-item-url';
-        urlSpan.textContent = action.url;
-        urlSpan.title = action.url;
-        info.append(lbl, urlSpan);
-
-        const ctrls = document.createElement('div');
-        ctrls.className = 'sp-lookup-item-controls';
-        ctrls.append(
-          makeMiniBtn('↑', 'Move up', `Move ${action.label} up`, 'up', idx === 0, () => {
-            if (idx === 0) return;
-            [actions[idx - 1], actions[idx]] = [actions[idx], actions[idx - 1]];
-            persistAndRender();
-            restoreListFocus(idx - 1, 'up');
-          }),
-          makeMiniBtn('↓', 'Move down', `Move ${action.label} down`, 'down', idx === actions.length - 1, () => {
-            if (idx >= actions.length - 1) return;
-            [actions[idx + 1], actions[idx]] = [actions[idx], actions[idx + 1]];
-            persistAndRender();
-            restoreListFocus(idx + 1, 'down');
-          }),
-          makeMiniBtn('×', 'Remove', `Remove ${action.label}`, 'del', false, () => {
-            actions.splice(idx, 1);
-            showError('');
-            persistAndRender();
-            restoreListFocus(idx, 'del');
-          })
-        );
-
-        li.append(iconBox, info, ctrls);
-        listEl.appendChild(li);
+        const place = action.place || 'record';
+        if (!indicesByPlace.has(place)) indicesByPlace.set(place, []);
+        indicesByPlace.get(place).push(idx);
       });
+
+      const groups = [];
+      LOOKUP_PLACEMENTS.forEach(({ id: placeId, label: placeLabel }) => {
+        const groupIndices = indicesByPlace.get(placeId);
+        if (!groupIndices || !groupIndices.length) return;
+
+        const groupWrap = document.createElement('div');
+        groupWrap.className = 'sp-lookup-group';
+        groupWrap.dataset.lookupPlace = placeId;
+
+        const heading = document.createElement('h4');
+        heading.className = 'sp-lookup-group-head';
+        heading.textContent = placeLabel;
+
+        const ul = document.createElement('ul');
+        ul.className = 'sp-lookup-group-items';
+        ul.setAttribute('aria-label', `${placeLabel} lookup buttons`);
+
+        groupIndices.forEach((idx, subIdx) => {
+          const action = actions[idx];
+          const li = document.createElement('li');
+          li.className = 'sp-lookup-item';
+          li.dataset.actionIdx = String(idx);
+
+          const iconBox = document.createElement('span');
+          iconBox.className = 'sp-lookup-item-icon';
+          iconBox.appendChild(createActionGraphic(action));
+
+          const info = document.createElement('div');
+          info.className = 'sp-lookup-item-info';
+          const lbl = document.createElement('span');
+          lbl.className = 'sp-lookup-item-label';
+          lbl.textContent = action.label;
+          lbl.title = action.url;
+          info.appendChild(lbl);
+
+          const ctrls = document.createElement('div');
+          ctrls.className = 'sp-lookup-item-controls';
+          ctrls.append(
+            makePlaceSelect(action, idx),
+            makeMiniBtn('↑', 'Move up', `Move ${action.label} up`, 'up', subIdx === 0, () => {
+              if (subIdx === 0) return;
+              const prevIdx = groupIndices[subIdx - 1];
+              [actions[prevIdx], actions[idx]] = [actions[idx], actions[prevIdx]];
+              persistAndRender();
+              restoreListFocus({ actionIdx: prevIdx, preferredRole: 'up' });
+            }),
+            makeMiniBtn(
+              '↓',
+              'Move down',
+              `Move ${action.label} down`,
+              'down',
+              subIdx === groupIndices.length - 1,
+              () => {
+                if (subIdx >= groupIndices.length - 1) return;
+                const nextIdx = groupIndices[subIdx + 1];
+                [actions[idx], actions[nextIdx]] = [actions[nextIdx], actions[idx]];
+                persistAndRender();
+                restoreListFocus({ actionIdx: nextIdx, preferredRole: 'down' });
+              }
+            ),
+            makeMiniBtn('×', 'Remove', `Remove ${action.label}`, 'del', false, () => {
+              actions.splice(idx, 1);
+              showError('');
+              persistAndRender();
+              restoreListFocus({ place: placeId, subIdx, preferredRole: 'del' });
+            })
+          );
+
+          li.append(iconBox, info, ctrls);
+          ul.appendChild(li);
+        });
+
+        groupWrap.append(heading, ul);
+        groups.push(groupWrap);
+      });
+
+      listEl.replaceChildren(...groups);
     }
 
     const presetLookup = new Map();
@@ -1340,10 +1480,16 @@
           label,
           icon: selectedIcon,
           glyph: selectedGlyph,
+          place: placeSel?.value || 'record',
           url: urlCheck.url,
         });
         if (!entry) {
           showError('Invalid lookup button configuration.', urlInput);
+          return;
+        }
+        const nextSerialized = serializeActionsParam([...actions, entry]);
+        if (nextSerialized && nextSerialized.length > MAX_ACTIONS_PARAM_LEN) {
+          showError(`Lookup buttons exceed URL limit (${MAX_ACTIONS_PARAM_LEN} characters).`, urlInput);
           return;
         }
         actions.push(entry);
@@ -1352,6 +1498,7 @@
         if (presetSel) presetSel.value = '';
         if (labelInput) labelInput.value = '';
         if (urlInput) urlInput.value = '';
+        if (placeSel) placeSel.value = 'record';
         selectedIcon = 'link';
         selectedGlyph = '';
         if (emojiInput) {
@@ -1373,7 +1520,10 @@
 
     renderSettingsList();
     if (loaded.hasCustom) {
-      renderRecordButtons();
+      renderRecordActions();
+    }
+    if (listEl && SameplaceState.getParam('actions') !== null) {
+      SameplaceState.setParams({ actions: serializeActionsParam(actions) });
     }
   }
 
@@ -1404,32 +1554,18 @@
       return layout === 'horizontal' ? 420 : 320;
     }
 
-    function floatRectKey(layout) {
-      return `${STORAGE_FLOAT_RECT_PREFIX}${layout}`;
+    function parseRectParam(raw) {
+      if (!raw || !/^\d{1,5},\d{1,5},\d{1,5},\d{1,5}$/.test(raw)) return null;
+      const [left, top, width, height] = raw.split(',').map((v) => parseInt(v, 10));
+      return { left, top, width, height };
     }
 
-    function loadFloatRect(layout) {
-      try {
-        const raw = localStorage.getItem(floatRectKey(layout));
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object') return null;
-        const { left, top, width, height } = parsed;
-        if (![left, top, width, height].every((v) => typeof v === 'number' && Number.isFinite(v))) {
-          return null;
-        }
-        return { left, top, width, height };
-      } catch {
-        return null;
-      }
-    }
-
-    function saveFloatRect(layout, rect) {
-      try {
-        localStorage.setItem(floatRectKey(layout), JSON.stringify(rect));
-      } catch {
-        // ignore
-      }
+    function formatRectParam(rect) {
+      if (!rect) return null;
+      const vals = [rect.left, rect.top, rect.width, rect.height].map((v) =>
+        Math.max(0, Math.min(99999, Math.round(v)))
+      );
+      return vals.join(',');
     }
 
     function clearPanelFloatStyles() {
@@ -1467,35 +1603,13 @@
       return clamped;
     }
 
-    function syncFloatGeometry(layout) {
-      if (workspace.dataset.floating !== 'true' || window.innerWidth <= 860) {
-        clearPanelFloatStyles();
-        return;
-      }
-      const saved = loadFloatRect(layout);
-      if (saved) {
-        applyFloatRect(saved, layout);
-      } else {
-        clearPanelFloatStyles();
-      }
-    }
-
-    function getSavedSplit(mode, allowUrl) {
-      if (allowUrl) {
-        const urlSplit = parseFloat(SameplaceState.getParam('split'));
-        if (!Number.isNaN(urlSplit) && urlSplit >= 20 && urlSplit <= 82) return urlSplit;
-      }
-      try {
-        const raw = localStorage.getItem(mode === 'vertical' ? STORAGE_SPLIT_V_KEY : STORAGE_SPLIT_H_KEY);
-        const val = parseFloat(raw);
-        if (!Number.isNaN(val) && val >= 20 && val <= 82) return val;
-      } catch {
-        // ignore
-      }
+    function getUrlSplit() {
+      const urlSplit = parseFloat(SameplaceState.getParam('split'));
+      if (!Number.isNaN(urlSplit) && urlSplit >= 20 && urlSplit <= 82) return urlSplit;
       return null;
     }
 
-    function applyWorkspaceState(nextMode, nextFloating, persist, allowUrlSplit) {
+    function applyWorkspaceState(nextMode, nextFloating, userTriggered, allowUrlState) {
       const clean = VALID_LAYOUTS.includes(nextMode) ? nextMode : 'horizontal';
       const floating = Boolean(nextFloating);
       const prevLayout = workspace.dataset.layout;
@@ -1506,14 +1620,27 @@
       else delete workspace.dataset.floating;
 
       let urlSplit = null;
+      let urlRect = null;
       if (floating) {
         delete workspace.dataset.customSplit;
         workspace.style.removeProperty('--sp-split-size');
-        syncFloatGeometry(clean);
+        const rawRect = allowUrlState ? SameplaceState.getParam('rect') : null;
+        const parsedRect = parseRectParam(rawRect);
+        if (parsedRect) {
+          if (window.innerWidth > 860) {
+            const clamped = applyFloatRect(parsedRect, clean);
+            urlRect = formatRectParam(clamped);
+          } else {
+            clearPanelFloatStyles();
+            urlRect = rawRect;
+          }
+        } else {
+          clearPanelFloatStyles();
+        }
       } else {
         clearPanelFloatStyles();
+        const saved = allowUrlState ? getUrlSplit() : null;
         if (clean === 'horizontal') {
-          const saved = getSavedSplit('horizontal', allowUrlSplit);
           if (saved !== null) {
             workspace.dataset.customSplit = 'true';
             workspace.style.setProperty('--sp-split-size', `${saved}%`);
@@ -1524,7 +1651,6 @@
           }
         } else {
           delete workspace.dataset.customSplit;
-          const saved = getSavedSplit('vertical', allowUrlSplit);
           const splitVal = saved !== null ? saved : DEFAULT_VERTICAL_SPLIT;
           workspace.style.setProperty('--sp-split-size', `${splitVal}%`);
           urlSplit = Math.abs(splitVal - DEFAULT_VERTICAL_SPLIT) < 0.5 ? null : Math.round(splitVal);
@@ -1538,25 +1664,21 @@
         floatBtn.setAttribute('aria-pressed', String(floating));
         floatBtn.title = floating ? 'Dock comparison panel' : 'Float comparison panel over fullscreen map';
       }
-      if (persist) {
-        try {
-          localStorage.setItem(STORAGE_LAYOUT_KEY, clean);
-          if (floating) localStorage.setItem(STORAGE_FLOATING_KEY, '1');
-          else localStorage.removeItem(STORAGE_FLOATING_KEY);
-        } catch {
-          // ignore
-        }
-      }
-      SameplaceState.setParams({ view: clean, float: floating ? '1' : null, split: urlSplit });
+      SameplaceState.setParams({
+        view: clean === 'horizontal' ? null : clean,
+        float: floating ? '1' : null,
+        split: urlSplit,
+        rect: urlRect,
+      });
       requestAnimationFrame(() => {
         window.SameplaceMap?.resize();
-        if (persist && (prevLayout !== clean || prevFloating !== floating)) {
+        if (userTriggered && (prevLayout !== clean || prevFloating !== floating)) {
           window.SameplaceMap?.recenter(false);
         }
       });
     }
 
-    // Resolve initial orientation + floating state (respecting explicit docked ?view=... URLs)
+    // Resolve initial orientation + floating state strictly from URL params
     const urlView = SameplaceState.getParam('view');
     const urlFloat = SameplaceState.getParam('float');
     let initialLayout = 'horizontal';
@@ -1568,28 +1690,8 @@
     } else {
       if (VALID_LAYOUTS.includes(urlView)) {
         initialLayout = urlView;
-      } else {
-        try {
-          const stored = localStorage.getItem(STORAGE_LAYOUT_KEY);
-          if (stored === 'overlay') {
-            initialLayout = 'vertical';
-            initialFloating = true;
-          } else if (VALID_LAYOUTS.includes(stored)) {
-            initialLayout = stored;
-          }
-        } catch {
-          // ignore
-        }
       }
-      if (urlFloat === '1') {
-        initialFloating = true;
-      } else if (urlView === null && urlFloat === null && !initialFloating) {
-        try {
-          initialFloating = localStorage.getItem(STORAGE_FLOATING_KEY) === '1';
-        } catch {
-          // ignore
-        }
-      }
+      initialFloating = urlFloat === '1';
     }
     applyWorkspaceState(initialLayout, initialFloating, false, true);
 
@@ -1617,7 +1719,7 @@
       if (workspace.dataset.floatCustom === 'true' && panel) {
         const wsRect = workspace.getBoundingClientRect();
         const pRect = panel.getBoundingClientRect();
-        applyFloatRect(
+        const clamped = applyFloatRect(
           {
             left: pRect.left - wsRect.left,
             top: pRect.top - wsRect.top,
@@ -1626,6 +1728,7 @@
           },
           workspace.dataset.layout || 'horizontal'
         );
+        if (clamped) SameplaceState.setParams({ rect: formatRectParam(clamped) });
       }
     });
 
@@ -1649,13 +1752,8 @@
 
     function resetFloatRect() {
       if (workspace.dataset.floating !== 'true' || window.innerWidth <= 860) return;
-      const layout = workspace.dataset.layout || 'horizontal';
-      try {
-        localStorage.removeItem(floatRectKey(layout));
-      } catch {
-        // ignore
-      }
       clearPanelFloatStyles();
+      SameplaceState.setParams({ rect: null });
       requestAnimationFrame(() => window.SameplaceMap?.recenter(false));
     }
 
@@ -1716,7 +1814,7 @@
             dragBar.releasePointerCapture(e.pointerId);
           }
           if (moveDragged && latestRect) {
-            saveFloatRect(workspace.dataset.layout || 'horizontal', latestRect);
+            SameplaceState.setParams({ rect: formatRectParam(latestRect) });
           }
           moveDragged = false;
           startRect = null;
@@ -1803,7 +1901,7 @@
             handle.releasePointerCapture(e.pointerId);
           }
           if (resizeMoved && latestRect) {
-            saveFloatRect(workspace.dataset.layout || 'horizontal', latestRect);
+            SameplaceState.setParams({ rect: formatRectParam(latestRect) });
           }
           resizeMoved = false;
           startRect = null;
@@ -1858,13 +1956,11 @@
           const isTransientNarrow = floating || (layout === 'vertical' && window.innerWidth <= 860);
           const current = parseFloat(workspace.style.getPropertyValue('--sp-split-size'));
           if (!isTransientNarrow && !Number.isNaN(current)) {
-            const key = layout === 'vertical' ? STORAGE_SPLIT_V_KEY : STORAGE_SPLIT_H_KEY;
-            try {
-              localStorage.setItem(key, current.toFixed(1));
-            } catch {
-              // ignore
-            }
-            SameplaceState.setParams({ split: Math.round(current) });
+            const splitParam =
+              layout === 'vertical' && Math.abs(current - DEFAULT_VERTICAL_SPLIT) < 0.5
+                ? null
+                : Math.round(current);
+            SameplaceState.setParams({ split: splitParam });
           }
           window.SameplaceMap?.resize();
         }
@@ -1873,6 +1969,7 @@
 
       splitter.addEventListener('pointerup', stopDrag);
       splitter.addEventListener('pointercancel', stopDrag);
+      splitter.addEventListener('lostpointercapture', stopDrag);
       splitter.addEventListener('dblclick', () => {
         const layout = workspace.dataset.layout || 'horizontal';
         const floating = workspace.dataset.floating === 'true';
@@ -1883,19 +1980,9 @@
         } else if (layout === 'horizontal') {
           delete workspace.dataset.customSplit;
           workspace.style.removeProperty('--sp-split-size');
-          try {
-            localStorage.removeItem(STORAGE_SPLIT_H_KEY);
-          } catch {
-            // ignore
-          }
           SameplaceState.setParams({ split: null });
         } else {
           workspace.style.setProperty('--sp-split-size', `${DEFAULT_VERTICAL_SPLIT}%`);
-          try {
-            localStorage.removeItem(STORAGE_SPLIT_V_KEY);
-          } catch {
-            // ignore
-          }
           SameplaceState.setParams({ split: null });
         }
         requestAnimationFrame(() => window.SameplaceMap?.resize());
@@ -1930,7 +2017,9 @@
       const viewClass = layout === 'horizontal' ? 'sp-view-horizontal' : 'sp-view-vertical';
       const link =
         document.querySelector(`.${viewClass} .sp-rec-actions[data-rec-num="${recordIndex}"] a.sp-icon-link`) ||
-        document.querySelector(`.sp-rec-actions[data-rec-num="${recordIndex}"] a.sp-icon-link`);
+        document.querySelector(`.${viewClass} [data-rec-num="${recordIndex}"] .sp-cell-actions a.sp-icon-link`) ||
+        document.querySelector(`.sp-rec-actions[data-rec-num="${recordIndex}"] a.sp-icon-link`) ||
+        document.querySelector(`[data-rec-num="${recordIndex}"] .sp-cell-actions a.sp-icon-link`);
       if (link?.href) window.open(link.href, '_blank', 'noopener,noreferrer');
     },
     focusNotes() {
@@ -1948,6 +2037,7 @@
     initLookupActions();
     initWorkspaceLayout();
     initPinHoverSync();
+    syncStateLinks();
 
     const notes = document.getElementById('label-notes');
     if (notes) {
