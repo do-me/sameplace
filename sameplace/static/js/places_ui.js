@@ -1259,10 +1259,13 @@
         (presetSel || resetBtn)?.focus({ preventScroll: true });
         return;
       }
-      const order =
-        preferredRole === 'place'
-          ? ['place', 'up', 'down', 'del']
-          : [preferredRole, 'up', 'down', 'del', 'place'];
+      const roleOrders = {
+        place: ['place', 'up', 'down', 'del'],
+        up: ['up', 'down', 'place', 'del'],
+        down: ['down', 'up', 'place', 'del'],
+        del: ['del', 'up', 'down', 'place'],
+      };
+      const order = roleOrders[preferredRole] || ['up', 'down', 'place', 'del'];
       for (const role of order) {
         const candidate = row.querySelector(`[data-btn-role="${role}"]:not(:disabled)`);
         if (candidate) {
@@ -1270,6 +1273,19 @@
           return;
         }
       }
+    }
+
+    function commitActionList(candidate, focusTarget) {
+      const nextSerialized = serializeActionsParam(candidate);
+      if (nextSerialized && nextSerialized.length > MAX_ACTIONS_PARAM_LEN) {
+        showError(`Lookup buttons exceed URL limit (${MAX_ACTIONS_PARAM_LEN} characters).`);
+        return false;
+      }
+      actions = candidate;
+      showError('');
+      persistAndRender();
+      restoreListFocus(focusTarget);
+      return true;
     }
 
     function makePlaceSelect(action, idx) {
@@ -1291,17 +1307,9 @@
         if (!VALID_LOOKUP_PLACEMENTS.has(nextPlace) || nextPlace === currentPlace) return;
         const candidate = actions.filter((_, i) => i !== idx);
         candidate.push({ ...action, place: nextPlace });
-        const nextSerialized = serializeActionsParam(candidate);
-        if (nextSerialized && nextSerialized.length > MAX_ACTIONS_PARAM_LEN) {
-          showError(`Lookup buttons exceed URL limit (${MAX_ACTIONS_PARAM_LEN} characters).`);
+        if (!commitActionList(candidate, { actionIdx: candidate.length - 1, preferredRole: 'place' })) {
           sel.value = currentPlace;
-          return;
         }
-        actions = candidate;
-        const newIdx = actions.length - 1;
-        showError('');
-        persistAndRender();
-        restoreListFocus({ actionIdx: newIdx, preferredRole: 'place' });
       });
       return sel;
     }
@@ -1325,10 +1333,13 @@
         indicesByPlace.get(place).push(idx);
       });
 
-      const groups = [];
-      LOOKUP_PLACEMENTS.forEach(({ id: placeId, label: placeLabel }) => {
-        const groupIndices = indicesByPlace.get(placeId);
-        if (!groupIndices || !groupIndices.length) return;
+      const visibleGroups = LOOKUP_PLACEMENTS
+        .map((p) => ({ ...p, indices: indicesByPlace.get(p.id) || [] }))
+        .filter((g) => g.indices.length > 0);
+
+      const groups = visibleGroups.map(({ id: placeId, label: placeLabel, indices: groupIndices }, pIdx) => {
+        const prevGroup = pIdx > 0 ? visibleGroups[pIdx - 1] : null;
+        const nextGroup = pIdx < visibleGroups.length - 1 ? visibleGroups[pIdx + 1] : null;
 
         const groupWrap = document.createElement('div');
         groupWrap.className = 'sp-lookup-group';
@@ -1360,31 +1371,54 @@
           lbl.title = action.url;
           info.appendChild(lbl);
 
+          const upDisabled = pIdx === 0 && subIdx === 0;
+          const upCrosses = subIdx === 0 && prevGroup !== null;
+          const upTitle = upCrosses ? `Move up to ${prevGroup.label}` : 'Move up';
+          const upAria = upCrosses
+            ? `Move ${action.label} up to ${prevGroup.label}`
+            : `Move ${action.label} up`;
+
+          const downDisabled = pIdx === visibleGroups.length - 1 && subIdx === groupIndices.length - 1;
+          const downCrosses = subIdx === groupIndices.length - 1 && nextGroup !== null;
+          const downTitle = downCrosses ? `Move down to ${nextGroup.label}` : 'Move down';
+          const downAria = downCrosses
+            ? `Move ${action.label} down to ${nextGroup.label}`
+            : `Move ${action.label} down`;
+
           const ctrls = document.createElement('div');
           ctrls.className = 'sp-lookup-item-controls';
           ctrls.append(
             makePlaceSelect(action, idx),
-            makeMiniBtn('↑', 'Move up', `Move ${action.label} up`, 'up', subIdx === 0, () => {
-              if (subIdx === 0) return;
-              const prevIdx = groupIndices[subIdx - 1];
-              [actions[prevIdx], actions[idx]] = [actions[idx], actions[prevIdx]];
-              persistAndRender();
-              restoreListFocus({ actionIdx: prevIdx, preferredRole: 'up' });
-            }),
-            makeMiniBtn(
-              '↓',
-              'Move down',
-              `Move ${action.label} down`,
-              'down',
-              subIdx === groupIndices.length - 1,
-              () => {
-                if (subIdx >= groupIndices.length - 1) return;
-                const nextIdx = groupIndices[subIdx + 1];
-                [actions[idx], actions[nextIdx]] = [actions[nextIdx], actions[idx]];
-                persistAndRender();
-                restoreListFocus({ actionIdx: nextIdx, preferredRole: 'down' });
+            makeMiniBtn('↑', upTitle, upAria, 'up', upDisabled, () => {
+              if (upDisabled) return;
+              if (subIdx > 0) {
+                const prevIdx = groupIndices[subIdx - 1];
+                const candidate = actions.slice();
+                [candidate[prevIdx], candidate[idx]] = [candidate[idx], candidate[prevIdx]];
+                commitActionList(candidate, { actionIdx: prevIdx, preferredRole: 'up' });
+              } else if (prevGroup) {
+                const anchorOrigIdx = prevGroup.indices[prevGroup.indices.length - 1];
+                const insertPos = anchorOrigIdx - (idx < anchorOrigIdx ? 1 : 0) + 1;
+                const candidate = actions.filter((_, i) => i !== idx);
+                candidate.splice(insertPos, 0, { ...action, place: prevGroup.id });
+                commitActionList(candidate, { actionIdx: insertPos, preferredRole: 'up' });
               }
-            ),
+            }),
+            makeMiniBtn('↓', downTitle, downAria, 'down', downDisabled, () => {
+              if (downDisabled) return;
+              if (subIdx < groupIndices.length - 1) {
+                const nextIdx = groupIndices[subIdx + 1];
+                const candidate = actions.slice();
+                [candidate[idx], candidate[nextIdx]] = [candidate[nextIdx], candidate[idx]];
+                commitActionList(candidate, { actionIdx: nextIdx, preferredRole: 'down' });
+              } else if (nextGroup) {
+                const anchorOrigIdx = nextGroup.indices[0];
+                const insertPos = anchorOrigIdx - (idx < anchorOrigIdx ? 1 : 0);
+                const candidate = actions.filter((_, i) => i !== idx);
+                candidate.splice(insertPos, 0, { ...action, place: nextGroup.id });
+                commitActionList(candidate, { actionIdx: insertPos, preferredRole: 'down' });
+              }
+            }),
             makeMiniBtn('×', 'Remove', `Remove ${action.label}`, 'del', false, () => {
               actions.splice(idx, 1);
               showError('');
@@ -1398,7 +1432,7 @@
         });
 
         groupWrap.append(heading, ul);
-        groups.push(groupWrap);
+        return groupWrap;
       });
 
       listEl.replaceChildren(...groups);

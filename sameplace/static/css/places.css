@@ -1795,6 +1795,21 @@ body.sp-workspace-body {
   }
 }
 
+.sp-input,
+.sp-select {
+  inline-size: 100%;
+  min-block-size: 2.3rem;
+  padding: 0.42rem 0.65rem;
+  border-radius: var(--sp-radius);
+  border: 1px solid var(--sp-border-strong);
+  background: var(--sp-surface);
+  color: var(--sp-ink);
+  font-family: inherit;
+  font-size: 0.85rem;
+}
+
+.sp-input:focus, .sp-select:focus { border-color: var(--omf-blue); }
+
 [popover].sp-settings-popover {
   inline-size: min(29rem, 94dvw);
   max-block-size: min(88dvh, 48rem);
@@ -2017,18 +2032,37 @@ body.sp-workspace-body {
 .sp-lookup-item-place {
   inline-size: auto;
   max-inline-size: 6.4rem;
+  block-size: 24px;
   min-block-size: 24px;
-  padding: 0.1rem 0.32rem;
+  padding: 0 0.36rem;
   font-size: 0.72rem;
+  line-height: 1;
   border-radius: 4px;
   color: var(--sp-ink-secondary);
 }
 
 .sp-lookup-item-controls .sp-mini-btn {
+  inline-size: 24px;
+  block-size: 24px;
   min-inline-size: 24px;
   min-block-size: 24px;
   padding: 0;
   font-size: 0.76rem;
+  line-height: 1;
+}
+
+@media (pointer: coarse) {
+  .sp-lookup-item-place {
+    block-size: 30px;
+    min-block-size: 30px;
+  }
+
+  .sp-lookup-item-controls .sp-mini-btn {
+    inline-size: 30px;
+    block-size: 30px;
+    min-inline-size: 30px;
+    min-block-size: 30px;
+  }
 }
 
 .sp-lookup-empty {
@@ -2061,11 +2095,12 @@ body.sp-workspace-body {
 
 .sp-lookup-place-select {
   inline-size: auto;
-  min-inline-size: 6.4rem;
+  min-inline-size: 6.2rem;
   max-inline-size: 7.4rem;
-  min-block-size: 1.95rem;
-  padding: 0.22rem 0.4rem;
-  font-size: 0.77rem;
+  block-size: 1.9rem;
+  min-block-size: 1.9rem;
+  padding: 0 0.42rem;
+  font-size: 0.76rem;
   flex: none;
 }
 
@@ -2076,8 +2111,9 @@ body.sp-workspace-body {
   justify-content: center;
   gap: 0.22rem;
   min-inline-size: 2.6rem;
-  min-block-size: 1.95rem;
-  padding: 0.2rem 0.42rem;
+  block-size: 1.9rem;
+  min-block-size: 1.9rem;
+  padding: 0 0.42rem;
   border: 1px solid var(--sp-border-strong);
   border-radius: var(--sp-radius);
   background: var(--sp-surface);
@@ -2190,8 +2226,14 @@ body.sp-workspace-body {
 
 .sp-emoji-search-row {
   display: flex;
+  align-items: center;
   gap: 0.3rem;
   margin-block-end: 0.4rem;
+}
+
+.sp-emoji-search-row .sp-mini-btn {
+  block-size: 1.9rem;
+  min-block-size: 1.9rem;
 }
 
 .sp-emoji-input {
@@ -2226,13 +2268,21 @@ body.sp-workspace-body {
 
 .sp-lookup-url-row {
   display: flex;
+  align-items: center;
   gap: 0.35rem;
 }
 
+.sp-lookup-url-row .sp-mini-btn {
+  block-size: 1.9rem;
+  min-block-size: 1.9rem;
+  padding-inline: 0.65rem;
+}
+
 .sp-lookup-input {
-  min-block-size: 1.95rem;
-  padding: 0.24rem 0.5rem;
-  font-size: 0.77rem;
+  block-size: 1.9rem;
+  min-block-size: 1.9rem;
+  padding: 0 0.5rem;
+  font-size: 0.76rem;
 }
 
 .sp-lookup-url-input {
@@ -2306,9 +2356,9 @@ body.sp-workspace-body {
 }
 
 .sp-setting-select {
-  min-block-size: 2rem;
-  padding: 0.28rem 0.55rem;
-  font-size: 0.8rem;
+  min-block-size: 1.95rem;
+  padding: 0.22rem 0.5rem;
+  font-size: 0.78rem;
 }
 
 /* Native HTML <input type="checkbox" switch> + accessible CSS fallback (modern-web-guidance: switch) */
@@ -2517,21 +2567,6 @@ body.sp-onboarding-body {
   font-weight: 700;
   color: var(--omf-navy);
 }
-
-.sp-input,
-.sp-select {
-  inline-size: 100%;
-  min-block-size: 2.3rem;
-  padding: 0.42rem 0.65rem;
-  border-radius: var(--sp-radius);
-  border: 1px solid var(--sp-border-strong);
-  background: var(--sp-surface);
-  color: var(--sp-ink);
-  font-family: inherit;
-  font-size: 0.85rem;
-}
-
-.sp-input:focus, .sp-select:focus { border-color: var(--omf-blue); }
 
 .sp-mode-options { display: flex; flex-direction: column; gap: 0.3rem; border: none; margin: 0; padding: 0; }
 .sp-mode-options legend {
