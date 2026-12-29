@@ -2275,10 +2275,13 @@ body.sp-centered-body {
     inline-size: 36px;
     block-size: 2px;
   }
+  .sp-workspace:is([data-layout="vertical"], [data-layout="overlay"]) .sp-panel {
+    max-block-size: 56dvh;
+  }
   .sp-workspace[data-layout="overlay"] .sp-panel {
     position: static;
     inline-size: auto;
-    max-block-size: 56dvh;
+    z-index: auto;
     border: none;
     border-radius: 0;
     background: var(--sp-surface);

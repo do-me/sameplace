@@ -81,13 +81,13 @@
     </div>
   </div>
 </div>
-
-<div id="label-feedback" class="sp-toast" role="status" aria-live="polite"></div>
 {% endblock %}
 
 {% block body %}
 {{ super() }}
-{% if g.ft != "places" %}
+{% if g.ft == "places" %}
+<div id="label-feedback" class="sp-toast" role="status" aria-live="polite"></div>
+{% else %}
 <div id="buttons">
     <form id="label-form" method="post" action="{{ feature_url('labeling.store_label') }}">
         {% for key_col, key_value in pair_key.items() %}

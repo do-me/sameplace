@@ -580,7 +580,7 @@
     if (!LOOKUP_URL_CHARS_RE.test(trimmed)) {
       return { ok: false, error: 'URL template must start with https:// or http:// with no spaces.' };
     }
-    const authority = trimmed.replace(/^https?:\/\//i, '').split(/[/?#]/, 1)[0];
+    const authority = trimmed.replace(/^https?:\/\//i, '').split(/[/?#\\]/, 1)[0];
     if (!authority || /[{}]/.test(authority)) {
       return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname.' };
     }
@@ -597,6 +597,9 @@
       if (key === 'website') return 'https%3A%2F%2Fexample.com';
       return 'a%20b';
     });
+    if (/[{}]/.test(probed)) {
+      return { ok: false, error: 'Unmatched brace in URL template.' };
+    }
     if (!isSafeHttpUrl(probed)) {
       return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname.' };
     }
@@ -1077,7 +1080,7 @@
     const onBreakpointChange = () => {
       const layout = workspace.dataset.layout || 'horizontal';
       if (!narrowMq.matches && (layout === 'vertical' || layout === 'overlay')) {
-        applyLayout(layout, false, false);
+        applyLayout(layout, false, true);
       }
       requestAnimationFrame(() => {
         window.SameplaceMap?.resize();
