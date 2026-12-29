@@ -198,6 +198,7 @@ def test_compare_place_attrs_normalizes_phones_and_urls():
         "phone": "8644723777",
         "website": "https://www.circlek.com/",
         "socials": "—",
+        "email": "HELP@CircleK.com, ops@example.com",
         "brand": "—",
         "operating_status": "open",
         "provider": "microsoft",
@@ -209,6 +210,7 @@ def test_compare_place_attrs_normalizes_phones_and_urls():
         "phone": "+1 864-472-3777",
         "website": "http://circlek.com, https://www.circlek.com/store-locator/1502",
         "socials": "—",
+        "email": "help@circlek.com",
         "brand": "—",
         "operating_status": "open",
         "provider": "DAC",
@@ -219,6 +221,9 @@ def test_compare_place_attrs_normalizes_phones_and_urls():
     assert status["phone"] == "same"
     assert status["website"] == "same"
     assert status["socials"] == "both_missing"
+    assert status["email"] == "same"
+    assert _compare_place_attrs({**a, "email": "a@example.com"}, {**b, "email": "b@example.com"})["email"] == "diff"
+    assert _compare_place_attrs({**a, "email": "—"}, {**b, "email": "—"})["email"] == "both_missing"
 
     # Non-http(s) URLs are rejected
     assert _parse_urls("javascript:alert(1), https://example.com/a") == [
@@ -244,7 +249,12 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'id="places-map"',
         'data-layout-mode="horizontal"',
         'data-layout-mode="vertical"',
+        'data-layout-mode="overlay"',
+        'data-lookup-records=',
         '<th scope="col">Record</th>',
+        'Email',
+        'info@example.com',
+        'class="sp-cell-email',
         'class="sp-rec-cell-inner"',
         'class="sp-vhead-inner"',
         'class="sp-rec-actions"',
@@ -258,12 +268,26 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'aria-label="Open Street View at Record B"',
         'popovertarget="places-settings-popover"',
         'id="places-settings-popover"',
+        'id="places-pinned-stats"',
+        'id="sp-unpin-leaderboard"',
         'id="sp-setting-highlight-matches"',
-        "Shade cells green when Record A and B match",
+        "Shade cells when Record A and B match",
+        'id="sp-setting-match-color"',
+        'id="sp-setting-match-color-reset"',
         'id="sp-setting-thematic-basemap"',
         'id="sp-setting-satellite-basemap"',
+        'id="sp-setting-pin-leaderboard"',
+        'id="sp-lookup-list"',
+        'id="sp-lookup-add-form"',
+        'id="sp-lookup-preset"',
+        'id="sp-lookup-icon"',
+        'id="sp-lookup-glyph"',
+        'id="sp-lookup-url"',
+        'id="sp-lookup-reset"',
     ):
         assert expected in page
+
+    assert "mailto:" not in page
 
     # Structural check: sp-rec-actions live inside <th> with abbr="Record A"/"Record B", never inside td.sp-cell-name
     from html.parser import HTMLParser
@@ -380,15 +404,44 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     assert "style=openfreemap-liberty" in resp.headers["Location"]
     assert "split=60" in resp.headers["Location"]
 
+    overlay_resp = client.get("/places/label?view=overlay&style=osm-vector")
+    assert overlay_resp.status_code == 302
+    assert "view=overlay" in overlay_resp.headers["Location"]
+
     key = DEFAULT_KEYS[0]
     post = client.post(
-        "/places/store-label?view=vertical&style=esri-hybrid&split=55",
+        "/places/store-label?view=overlay&style=esri-hybrid&split=55",
         data={**key_form(key), "label": MATCH},
     )
     assert post.status_code == 303
-    assert "view=vertical" in post.headers["Location"]
+    assert "view=overlay" in post.headers["Location"]
     assert "style=esri-hybrid" in post.headers["Location"]
     assert "split=55" in post.headers["Location"]
+
+
+def test_places_stats_button_shows_count_and_kappa_even_outside_top5(app, client):
+    from tests.conftest import NO_MATCH
+
+    S = app.state_handler.get("pairs")
+    # 5 users fill the top-5 leaderboard with >= 2 labels each
+    for user in ("u1", "u2", "u3", "u4", "u5"):
+        S.add_result(DEFAULT_KEYS[0], MATCH, user, "")
+        S.add_result(DEFAULT_KEYS[1], NO_MATCH, user, "")
+        S.add_result(DEFAULT_KEYS[2], MATCH, user, "")
+
+    # Active user 'frank' is outside top 5: 0 votes -> just username
+    assert client.post("/start-session", data={"username": "frank", "labelmode": "all", "dataset": "pairs"}).status_code == 200
+    page0 = client.get(pair_url(app, DEFAULT_KEYS[0])).get_data(as_text=True)
+    assert "(frank)" in page0
+    assert "·" not in page0
+
+    # After 2 votes agreeing with consensus on both classes, count and kappa appear even outside top 5
+    S.add_result(DEFAULT_KEYS[0], MATCH, "frank", "")
+    S.add_result(DEFAULT_KEYS[1], NO_MATCH, "frank", "")
+    page2 = client.get(pair_url(app, DEFAULT_KEYS[2])).get_data(as_text=True)
+    assert "(frank: 2, &kappa;&nbsp;" in page2
+    assert 'data-kappa="1.0"' in page2
+    assert "·" not in page2 and "&middot;" not in page2
 
 
 def test_places_review_and_tutorial_render_cleanly(app, client):

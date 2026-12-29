@@ -9,10 +9,42 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/common.css') }}" />
     {% else %}
     <script>
-      try {
-        var v = localStorage.getItem('sameplace.places.highlightMatches');
-        if (v === 'false' || v === '0' || v === 'off') document.documentElement.dataset.highlightMatches = 'off';
-      } catch (e) {}
+      (function () {
+        var DEFAULT_MATCH_COLOR = '#16a34a';
+        var DEFAULT_MATCH_INK = '#166534';
+        function matchInk(hex) {
+          var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+          if (!m) return DEFAULT_MATCH_INK;
+          if (hex.toLowerCase() === DEFAULT_MATCH_COLOR) return DEFAULT_MATCH_INK;
+          var r = parseInt(m[1], 16), g = parseInt(m[2], 16), b = parseInt(m[3], 16);
+          function lin(c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+          function lum(t) { return 0.2126 * lin(r * t) + 0.7152 * lin(g * t) + 0.0722 * lin(b * t); }
+          var maxL = (0.9301 + 0.05) / 4.8 - 0.05;
+          var lo = 0, hi = 1;
+          if (lum(1) > maxL) {
+            for (var i = 0; i < 16; i++) {
+              var mid = (lo + hi) / 2;
+              if (lum(mid) > maxL) hi = mid; else lo = mid;
+            }
+          } else { lo = 1; }
+          function h(c) { return Math.max(0, Math.min(255, Math.floor(c * lo))).toString(16).padStart(2, '0'); }
+          return '#' + h(r) + h(g) + h(b);
+        }
+        window.__sameplaceMatchInk = matchInk;
+        try {
+          var root = document.documentElement;
+          var hl = localStorage.getItem('sameplace.places.highlightMatches');
+          if (hl === 'false' || hl === '0' || hl === 'off') root.dataset.highlightMatches = 'off';
+          var mc = localStorage.getItem('sameplace.places.matchColor');
+          if (mc && /^#[0-9a-f]{6}$/i.test(mc) && mc.toLowerCase() !== DEFAULT_MATCH_COLOR) {
+            root.style.setProperty('--sp-same-color', mc.toLowerCase());
+            root.style.setProperty('--sp-same-ink', matchInk(mc));
+          }
+          if (localStorage.getItem('sameplace.places.pinLeaderboard') === 'true') {
+            root.dataset.pinLeaderboard = 'on';
+          }
+        } catch (e) {}
+      })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

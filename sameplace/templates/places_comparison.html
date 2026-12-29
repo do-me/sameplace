@@ -21,7 +21,7 @@
 {% endmacro %}
 
 {% macro lookup_actions(letter, record_num, target_id, rec, maps_q, web_q, coords) %}
-<div class="sp-rec-actions" role="group" aria-label="Lookup tools for Record {{ letter }}">
+<div class="sp-rec-actions" role="group" data-rec-letter="{{ letter }}" data-rec-num="{{ record_num }}" aria-label="Lookup tools for Record {{ letter }}">
   <a class="sp-icon-link"
      data-gmaps-record="{{ record_num }}"
      href="https://www.google.com/maps/search/?api=1&amp;query={{ maps_q | urlencode }}"
@@ -92,6 +92,7 @@
   {% endif %}
 {% endmacro %}
 
+<div class="sp-comparison" data-lookup-records='{{ ctx.lookup_records | tojson }}'>
 <div class="sp-meta-bar">
   <div class="sp-meta-left">
     <span class="sp-distance-tag {{ 'is-far' if ctx.distance_far else '' }}" title="Great-circle distance between Record A and Record B">
@@ -107,6 +108,7 @@
     <div class="sp-layout-toggle" role="group" aria-label="Comparison layout">
       <button type="button" class="sp-layout-btn" data-layout-mode="horizontal" aria-pressed="true" title="Map on top, horizontal A/B table below">Horizontal</button>
       <button type="button" class="sp-layout-btn" data-layout-mode="vertical" aria-pressed="false" title="Map on left, vertical A/B table on right">Vertical</button>
+      <button type="button" class="sp-layout-btn" data-layout-mode="overlay" aria-pressed="false" title="Fullscreen map with floating A/B overlay card">Overlay</button>
     </div>
   </div>
 </div>
@@ -123,6 +125,7 @@
         <th scope="col" class="{{ 'col-same' if st.phone == 'same' else '' }}">Phone</th>
         <th scope="col" class="{{ 'col-same' if st.website == 'same' else '' }}">Website</th>
         <th scope="col" class="{{ 'col-same' if st.socials == 'same' else '' }}">Socials</th>
+        <th scope="col" class="{{ 'col-same' if st.email == 'same' else '' }}">Email</th>
         <th scope="col" class="{{ 'col-same' if st.brand == 'same' else '' }}">Brand</th>
         <th scope="col">Conf.</th>
         <th scope="col" class="{{ 'col-same' if st.operating_status == 'same' else '' }}">Status</th>
@@ -143,6 +146,7 @@
         <td class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_a.phone == '—' else '') }}">{{ rec_a.phone }}</td>
         <td class="{{ 'is-same' if st.website == 'same' else ('is-missing' if rec_a.website == '—' else '') }}">{{ url_cell(ctx.websites_a, rec_a.website) }}</td>
         <td class="{{ 'is-same' if st.socials == 'same' else ('is-missing' if rec_a.socials == '—' else '') }}">{{ url_cell(ctx.socials_a, rec_a.socials) }}</td>
+        <td class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_a.email == '—' else '') }}">{{ rec_a.email }}</td>
         <td class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_a.brand == '—' else '') }}">{{ rec_a.brand }}</td>
         <td class="sp-cell-num {{ 'is-missing' if rec_a.confidence == '—' else '' }}">{{ '%.2f'|format(rec_a.confidence) if rec_a.confidence != '—' else '—' }}</td>
         <td class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_a.operating_status == '—' else '') }}">{{ rec_a.operating_status|string|replace('_', ' ') }}</td>
@@ -161,6 +165,7 @@
         <td class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_b.phone == '—' else '') }}">{{ rec_b.phone }}</td>
         <td class="{{ 'is-same' if st.website == 'same' else ('is-missing' if rec_b.website == '—' else '') }}">{{ url_cell(ctx.websites_b, rec_b.website) }}</td>
         <td class="{{ 'is-same' if st.socials == 'same' else ('is-missing' if rec_b.socials == '—' else '') }}">{{ url_cell(ctx.socials_b, rec_b.socials) }}</td>
+        <td class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_b.email == '—' else '') }}">{{ rec_b.email }}</td>
         <td class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_b.brand == '—' else '') }}">{{ rec_b.brand }}</td>
         <td class="sp-cell-num {{ 'is-missing' if rec_b.confidence == '—' else '' }}">{{ '%.2f'|format(rec_b.confidence) if rec_b.confidence != '—' else '—' }}</td>
         <td class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_b.operating_status == '—' else '') }}">{{ rec_b.operating_status|string|replace('_', ' ') }}</td>
@@ -221,6 +226,11 @@
         <td data-pin-hover="A" class="{{ 'is-same' if st.socials == 'same' else ('is-missing' if rec_a.socials == '—' else '') }}">{{ url_cell(ctx.socials_a, rec_a.socials) }}</td>
         <td data-pin-hover="B" class="{{ 'is-same' if st.socials == 'same' else ('is-missing' if rec_b.socials == '—' else '') }}">{{ url_cell(ctx.socials_b, rec_b.socials) }}</td>
       </tr>
+      <tr class="{{ 'is-both-missing' if st.email == 'both_missing' else '' }}">
+        <th scope="row" class="{{ 'col-same' if st.email == 'same' else '' }}">Email</th>
+        <td data-pin-hover="A" class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_a.email == '—' else '') }}">{{ rec_a.email }}</td>
+        <td data-pin-hover="B" class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_b.email == '—' else '') }}">{{ rec_b.email }}</td>
+      </tr>
       <tr class="{{ 'is-both-missing' if st.brand == 'both_missing' else '' }}">
         <th scope="row" class="{{ 'col-same' if st.brand == 'same' else '' }}">Brand</th>
         <td data-pin-hover="A" class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_a.brand == '—' else '') }}">{{ rec_a.brand }}</td>
@@ -243,4 +253,5 @@
       </tr>
     </tbody>
   </table>
+</div>
 </div>

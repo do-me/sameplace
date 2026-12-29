@@ -12,6 +12,14 @@
   const STORAGE_SPLIT_H_KEY = 'sameplace.places.splitHorizontalPct';
   const STORAGE_SPLIT_V_KEY = 'sameplace.places.splitVerticalPct';
   const STORAGE_HIGHLIGHT_KEY = 'sameplace.places.highlightMatches';
+  const STORAGE_MATCH_COLOR_KEY = 'sameplace.places.matchColor';
+  const STORAGE_PIN_LEADERBOARD_KEY = 'sameplace.places.pinLeaderboard';
+  const STORAGE_LOOKUP_ACTIONS_KEY = 'sameplace.places.lookupActions';
+  const DEFAULT_MATCH_COLOR = '#16a34a';
+  const DEFAULT_MATCH_INK = '#166534';
+  const DEFAULT_VERTICAL_SPLIT = 60;
+  const MAX_LOOKUP_ACTIONS = 12;
+  const VALID_LAYOUTS = ['horizontal', 'vertical', 'overlay'];
   const URL_STATE_KEYS = ['view', 'style', 'split'];
   const DEFAULT_GUIDE_URL = 'https://docs.overturemaps.org/guides/places/labeling-guide/';
 
@@ -267,38 +275,658 @@
     });
   }
 
+  function applySwitchFallback(input) {
+    if (input && !('switch' in HTMLInputElement.prototype)) {
+      input.setAttribute('role', 'switch');
+      input.classList.add('is-switch-fallback');
+    }
+  }
+
+  function computeMatchInk(hex) {
+    if (typeof window.__sameplaceMatchInk === 'function') {
+      return window.__sameplaceMatchInk(hex);
+    }
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+    if (!m || hex.toLowerCase() === DEFAULT_MATCH_COLOR) return DEFAULT_MATCH_INK;
+    const [r, g, b] = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
+    const lin = (c) => {
+      const s = c / 255;
+      return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    const lum = (t) => 0.2126 * lin(r * t) + 0.7152 * lin(g * t) + 0.0722 * lin(b * t);
+    const maxL = (0.9301 + 0.05) / 4.8 - 0.05;
+    let lo = 0;
+    let hi = 1;
+    if (lum(1) > maxL) {
+      for (let i = 0; i < 16; i += 1) {
+        const mid = (lo + hi) / 2;
+        if (lum(mid) > maxL) hi = mid;
+        else lo = mid;
+      }
+    } else {
+      lo = 1;
+    }
+    const h = (c) => Math.max(0, Math.min(255, Math.floor(c * lo))).toString(16).padStart(2, '0');
+    return `#${h(r)}${h(g)}${h(b)}`;
+  }
+
   function initHighlightMatches() {
     const root = document.documentElement;
     const toggle = document.getElementById('sp-setting-highlight-matches');
-    if (toggle && !('switch' in HTMLInputElement.prototype)) {
-      toggle.setAttribute('role', 'switch');
-      toggle.classList.add('is-switch-fallback');
-    }
+    const colorRow = document.getElementById('sp-setting-color-row');
+    const colorInput = document.getElementById('sp-setting-match-color');
+    const colorHex = document.getElementById('sp-setting-match-color-hex');
+    const resetBtn = document.getElementById('sp-setting-match-color-reset');
+    applySwitchFallback(toggle);
 
     let enabled = true;
+    let color = DEFAULT_MATCH_COLOR;
     try {
       const raw = localStorage.getItem(STORAGE_HIGHLIGHT_KEY);
       if (raw === 'false' || raw === '0' || raw === 'off') enabled = false;
+      const savedColor = localStorage.getItem(STORAGE_MATCH_COLOR_KEY);
+      if (savedColor && /^#[0-9a-f]{6}$/i.test(savedColor)) {
+        color = savedColor.toLowerCase();
+      }
     } catch {
       // ignore
     }
 
-    function apply(nextEnabled, persist) {
-      if (nextEnabled) delete root.dataset.highlightMatches;
-      else root.dataset.highlightMatches = 'off';
-      if (toggle) toggle.checked = nextEnabled;
+    function syncControls() {
+      const isDefault = color === DEFAULT_MATCH_COLOR;
+      if (toggle) toggle.checked = enabled;
+      if (colorInput) {
+        colorInput.value = color;
+        colorInput.disabled = !enabled;
+      }
+      if (colorHex) colorHex.textContent = color;
+      if (resetBtn) resetBtn.disabled = !enabled || isDefault;
+      if (colorRow) colorRow.classList.toggle('is-disabled', !enabled);
+    }
+
+    function applyColor(nextColor, persist) {
+      if (!/^#[0-9a-f]{6}$/i.test(nextColor)) return;
+      color = nextColor.toLowerCase();
+      if (color === DEFAULT_MATCH_COLOR) {
+        root.style.removeProperty('--sp-same-color');
+        root.style.removeProperty('--sp-same-ink');
+      } else {
+        root.style.setProperty('--sp-same-color', color);
+        root.style.setProperty('--sp-same-ink', computeMatchInk(color));
+      }
       if (persist) {
         try {
-          localStorage.setItem(STORAGE_HIGHLIGHT_KEY, String(nextEnabled));
+          if (color === DEFAULT_MATCH_COLOR) localStorage.removeItem(STORAGE_MATCH_COLOR_KEY);
+          else localStorage.setItem(STORAGE_MATCH_COLOR_KEY, color);
+        } catch {
+          // ignore
+        }
+      }
+      syncControls();
+    }
+
+    function applyToggle(nextEnabled, persist) {
+      enabled = Boolean(nextEnabled);
+      if (enabled) delete root.dataset.highlightMatches;
+      else root.dataset.highlightMatches = 'off';
+      if (persist) {
+        try {
+          localStorage.setItem(STORAGE_HIGHLIGHT_KEY, String(enabled));
+        } catch {
+          // ignore
+        }
+      }
+      syncControls();
+    }
+
+    applyColor(color, false);
+    applyToggle(enabled, false);
+
+    if (toggle) {
+      toggle.addEventListener('change', () => applyToggle(toggle.checked, true));
+    }
+    if (colorInput) {
+      const onColor = () => applyColor(colorInput.value, true);
+      colorInput.addEventListener('input', onColor);
+      colorInput.addEventListener('change', onColor);
+    }
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => applyColor(DEFAULT_MATCH_COLOR, true));
+    }
+  }
+
+  function initPinLeaderboard() {
+    const root = document.documentElement;
+    const toggle = document.getElementById('sp-setting-pin-leaderboard');
+    const unpinBtn = document.getElementById('sp-unpin-leaderboard');
+    applySwitchFallback(toggle);
+
+    let pinned = false;
+    try {
+      pinned = localStorage.getItem(STORAGE_PIN_LEADERBOARD_KEY) === 'true';
+    } catch {
+      // ignore
+    }
+
+    function apply(nextPinned, persist) {
+      pinned = Boolean(nextPinned);
+      if (pinned) root.dataset.pinLeaderboard = 'on';
+      else delete root.dataset.pinLeaderboard;
+      if (toggle) toggle.checked = pinned;
+      if (persist) {
+        try {
+          if (pinned) localStorage.setItem(STORAGE_PIN_LEADERBOARD_KEY, 'true');
+          else localStorage.removeItem(STORAGE_PIN_LEADERBOARD_KEY);
         } catch {
           // ignore
         }
       }
     }
 
-    apply(enabled, false);
+    apply(pinned, false);
     if (toggle) {
       toggle.addEventListener('change', () => apply(toggle.checked, true));
+    }
+    if (unpinBtn) {
+      unpinBtn.addEventListener('click', () => apply(false, true));
+    }
+  }
+
+  /* ---------- User-Definable Lookup Buttons ---------- */
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const LOOKUP_ICONS = {
+    pin: {
+      name: 'Map pin',
+      shapes: [
+        ['path', { d: 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z' }],
+        ['circle', { cx: '12', cy: '10', r: '3' }],
+      ],
+    },
+    search: {
+      name: 'Search',
+      shapes: [
+        ['circle', { cx: '11', cy: '11', r: '7' }],
+        ['line', { x1: '21', y1: '21', x2: '16.65', y2: '16.65' }],
+      ],
+    },
+    streetview: {
+      name: 'Street View',
+      shapes: [
+        ['circle', { cx: '12', cy: '5', r: '2.5' }],
+        ['path', { d: 'M9 17v-5a3 3 0 0 1 6 0v5' }],
+        ['path', { d: 'M5 19.5c2 1.2 4.5 1.8 7 1.8s5-.6 7-1.8' }],
+      ],
+    },
+    translate: {
+      name: 'Translate',
+      shapes: [
+        ['path', { d: 'M5 8l6 6' }],
+        ['path', { d: 'M4 14l6-6 2-3' }],
+        ['path', { d: 'M2 5h12' }],
+        ['path', { d: 'M7 2h1' }],
+        ['path', { d: 'M22 22l-5-10-5 10' }],
+        ['path', { d: 'M14 18h6' }],
+      ],
+    },
+    globe: {
+      name: 'Globe',
+      shapes: [
+        ['circle', { cx: '12', cy: '12', r: '9' }],
+        ['line', { x1: '3', y1: '12', x2: '21', y2: '12' }],
+        ['path', { d: 'M12 3a13.5 13.5 0 0 1 0 18a13.5 13.5 0 0 1 0-18z' }],
+      ],
+    },
+    compass: {
+      name: 'Compass',
+      shapes: [
+        ['circle', { cx: '12', cy: '12', r: '9' }],
+        ['polygon', { points: '16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8' }],
+      ],
+    },
+    link: {
+      name: 'Link',
+      shapes: [
+        ['path', { d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' }],
+        ['path', { d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' }],
+      ],
+    },
+    building: {
+      name: 'Building',
+      shapes: [
+        ['rect', { x: '4', y: '3', width: '16', height: '18', rx: '2' }],
+        ['path', { d: 'M9 21v-4h6v4' }],
+        ['path', { d: 'M8 7h2M14 7h2M8 11h2M14 11h2' }],
+      ],
+    },
+    phone: {
+      name: 'Phone',
+      shapes: [
+        ['path', { d: 'M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z' }],
+      ],
+    },
+    mail: {
+      name: 'Mail',
+      shapes: [
+        ['rect', { x: '3', y: '5', width: '18', height: '14', rx: '2' }],
+        ['polyline', { points: '3 7 12 13 21 7' }],
+      ],
+    },
+    star: {
+      name: 'Star',
+      shapes: [
+        ['polygon', { points: '12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2' }],
+      ],
+    },
+  };
+
+  const DEFAULT_LOOKUP_ACTIONS = [
+    { label: 'Google Maps', icon: 'pin', url: 'https://www.google.com/maps/search/?api=1&query={query}' },
+    { label: 'Web Search', icon: 'search', url: 'https://www.google.com/search?q={web_query}' },
+    { label: 'Street View', icon: 'streetview', url: 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint={lat},{lon}' },
+    { label: 'Translate', icon: 'translate', url: 'https://translate.google.com/?sl=auto&tl=en&text={name}' },
+  ];
+
+  const LOOKUP_PRESET_GROUPS = [
+    {
+      group: 'Maps',
+      items: [
+        { label: 'Google Maps', icon: 'pin', url: 'https://www.google.com/maps/search/?api=1&query={query}' },
+        { label: 'OpenStreetMap', icon: 'pin', url: 'https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=18/{lat}/{lon}' },
+        { label: 'Apple Maps', icon: 'pin', url: 'https://maps.apple.com/?ll={lat},{lon}&q={name}' },
+        { label: 'Bing Maps', icon: 'pin', url: 'https://www.bing.com/maps?cp={lat}~{lon}&lvl=18&q={name}' },
+      ],
+    },
+    {
+      group: 'Web search',
+      items: [
+        { label: 'Google Search', icon: 'search', url: 'https://www.google.com/search?q={web_query}' },
+        { label: 'DuckDuckGo', icon: 'search', url: 'https://duckduckgo.com/?q={web_query}' },
+        { label: 'Bing Search', icon: 'search', url: 'https://www.bing.com/search?q={web_query}' },
+        { label: 'Kagi', icon: 'search', url: 'https://kagi.com/search?q={web_query}' },
+        { label: 'Startpage', icon: 'search', url: 'https://www.startpage.com/do/search?q={web_query}' },
+      ],
+    },
+    {
+      group: 'Street imagery',
+      items: [
+        { label: 'Google Street View', icon: 'streetview', url: 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint={lat},{lon}' },
+        { label: 'Mapillary', icon: 'streetview', url: 'https://www.mapillary.com/app/?lat={lat}&lng={lon}&z=18' },
+        { label: 'Panoramax', icon: 'streetview', url: 'https://api.panoramax.xyz/#focus=map&map=18/{lat}/{lon}' },
+      ],
+    },
+    {
+      group: 'Translate',
+      items: [
+        { label: 'Google Translate', icon: 'translate', url: 'https://translate.google.com/?sl=auto&tl=en&text={name}' },
+        { label: 'DeepL', icon: 'translate', url: 'https://www.deepl.com/translator#auto/en/{name}' },
+      ],
+    },
+  ];
+
+  const REQUIRED_LOOKUP_PLACEHOLDERS = ['name', 'web_query', 'phone', 'email', 'website', 'brand'];
+
+  function sanitizeGlyph(raw) {
+    return Array.from(String(raw || '').trim()).slice(0, 2).join('');
+  }
+
+  function isValidLookupUrl(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!/^https?:\/\/\S+/i.test(trimmed)) return false;
+    try {
+      const probe = new URL(trimmed.replace(/\{[a-z_]+\}/g, 'x'));
+      return (probe.protocol === 'http:' || probe.protocol === 'https:') && Boolean(probe.hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  function sanitizeAction(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const label = String(raw.label || '').trim().slice(0, 40);
+    const url = String(raw.url || '').trim();
+    if (!label || !isValidLookupUrl(url)) return null;
+    const icon = Object.prototype.hasOwnProperty.call(LOOKUP_ICONS, raw.icon) ? raw.icon : 'link';
+    const glyph = sanitizeGlyph(raw.glyph);
+    return glyph ? { label, icon, glyph, url } : { label, icon, url };
+  }
+
+  function cloneDefaults() {
+    return DEFAULT_LOOKUP_ACTIONS.map((a) => ({ ...a }));
+  }
+
+  function isDefaultActionList(actions) {
+    if (actions.length !== DEFAULT_LOOKUP_ACTIONS.length) return false;
+    return actions.every((a, i) => {
+      const d = DEFAULT_LOOKUP_ACTIONS[i];
+      return a.label === d.label && a.icon === d.icon && a.url === d.url && !a.glyph;
+    });
+  }
+
+  function loadStoredLookupActions() {
+    try {
+      const raw = localStorage.getItem(STORAGE_LOOKUP_ACTIONS_KEY);
+      if (raw === null) return { actions: cloneDefaults(), hasCustom: false };
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return { actions: cloneDefaults(), hasCustom: false };
+      const valid = parsed.map(sanitizeAction).filter(Boolean).slice(0, MAX_LOOKUP_ACTIONS);
+      if (parsed.length > 0 && valid.length === 0) {
+        return { actions: cloneDefaults(), hasCustom: false };
+      }
+      return { actions: valid, hasCustom: true };
+    } catch {
+      return { actions: cloneDefaults(), hasCustom: false };
+    }
+  }
+
+  function createActionGraphic(action) {
+    if (action.glyph) {
+      const span = document.createElement('span');
+      span.className = 'sp-icon-glyph';
+      span.setAttribute('aria-hidden', 'true');
+      span.textContent = action.glyph;
+      return span;
+    }
+    const spec = LOOKUP_ICONS[action.icon] || LOOKUP_ICONS.link;
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    spec.shapes.forEach(([tag, attrs]) => {
+      const node = document.createElementNS(SVG_NS, tag);
+      Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, v));
+      svg.appendChild(node);
+    });
+    return svg;
+  }
+
+  function resolveLookupUrl(template, rec) {
+    if (!rec) return null;
+    for (const req of REQUIRED_LOOKUP_PLACEHOLDERS) {
+      if (template.includes(`{${req}}`) && !rec[req]) return null;
+    }
+    const resolved = template.replace(/\{([a-z_]+)\}/g, (match, key) => {
+      if (!Object.prototype.hasOwnProperty.call(rec, key)) return match;
+      return encodeURIComponent(String(rec[key] ?? ''));
+    });
+    return /^https?:\/\/\S+/i.test(resolved) ? resolved : null;
+  }
+
+  function initLookupActions() {
+    const listEl = document.getElementById('sp-lookup-list');
+    const resetBtn = document.getElementById('sp-lookup-reset');
+    const form = document.getElementById('sp-lookup-add-form');
+    const presetSel = document.getElementById('sp-lookup-preset');
+    const labelInput = document.getElementById('sp-lookup-label');
+    const iconSel = document.getElementById('sp-lookup-icon');
+    const glyphInput = document.getElementById('sp-lookup-glyph');
+    const urlInput = document.getElementById('sp-lookup-url');
+    const errorEl = document.getElementById('sp-lookup-error');
+    const compRoot = document.querySelector('.sp-comparison[data-lookup-records]');
+
+    let records = null;
+    if (compRoot) {
+      try {
+        records = JSON.parse(compRoot.dataset.lookupRecords || '{}');
+      } catch {
+        records = null;
+      }
+    }
+
+    const loaded = loadStoredLookupActions();
+    let actions = loaded.actions;
+
+    function showError(msg, badInput) {
+      if (labelInput) labelInput.removeAttribute('aria-invalid');
+      if (urlInput) urlInput.removeAttribute('aria-invalid');
+      if (!errorEl) return;
+      if (msg) {
+        errorEl.textContent = msg;
+        errorEl.hidden = false;
+        if (badInput) badInput.setAttribute('aria-invalid', 'true');
+      } else {
+        errorEl.textContent = '';
+        errorEl.hidden = true;
+      }
+    }
+
+    function renderRecordButtons() {
+      if (!records) return;
+      document.querySelectorAll('.sp-rec-actions[data-rec-letter]').forEach((container) => {
+        const letter = container.dataset.recLetter;
+        const rec = records[letter];
+        if (!rec) return;
+        const copyWrap = container.querySelector('.copy-wrap');
+        if (copyWrap) copyWrap.remove();
+        container.textContent = '';
+
+        actions.forEach((action) => {
+          const href = resolveLookupUrl(action.url, rec);
+          if (!href) return;
+          const a = document.createElement('a');
+          a.className = 'sp-icon-link';
+          a.href = href;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          const desc = `${action.label} (Record ${letter})`;
+          a.title = desc;
+          a.setAttribute('aria-label', desc);
+          a.appendChild(createActionGraphic(action));
+          container.appendChild(a);
+        });
+
+        if (copyWrap) container.appendChild(copyWrap);
+      });
+    }
+
+    function persistAndRender() {
+      try {
+        if (isDefaultActionList(actions)) {
+          localStorage.removeItem(STORAGE_LOOKUP_ACTIONS_KEY);
+        } else {
+          localStorage.setItem(STORAGE_LOOKUP_ACTIONS_KEY, JSON.stringify(actions));
+        }
+      } catch {
+        // ignore
+      }
+      renderSettingsList();
+      renderRecordButtons();
+    }
+
+    function renderSettingsList() {
+      if (!listEl) return;
+      listEl.textContent = '';
+      if (resetBtn) resetBtn.disabled = isDefaultActionList(actions);
+
+      if (!actions.length) {
+        const empty = document.createElement('li');
+        empty.className = 'sp-lookup-empty';
+        empty.textContent = 'No external lookup buttons. Add one below or reset defaults.';
+        listEl.appendChild(empty);
+        return;
+      }
+
+      actions.forEach((action, idx) => {
+        const li = document.createElement('li');
+        li.className = 'sp-lookup-item';
+
+        const iconBox = document.createElement('span');
+        iconBox.className = 'sp-lookup-item-icon';
+        iconBox.appendChild(createActionGraphic(action));
+
+        const info = document.createElement('div');
+        info.className = 'sp-lookup-item-info';
+        const lbl = document.createElement('span');
+        lbl.className = 'sp-lookup-item-label';
+        lbl.textContent = action.label;
+        const urlSpan = document.createElement('span');
+        urlSpan.className = 'sp-lookup-item-url';
+        urlSpan.textContent = action.url;
+        urlSpan.title = action.url;
+        info.append(lbl, urlSpan);
+
+        const ctrls = document.createElement('div');
+        ctrls.className = 'sp-lookup-item-controls';
+
+        const upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.className = 'sp-mini-btn';
+        upBtn.textContent = '↑';
+        upBtn.disabled = idx === 0;
+        upBtn.setAttribute('aria-label', `Move ${action.label} up`);
+        upBtn.title = 'Move up';
+        upBtn.addEventListener('click', () => {
+          if (idx === 0) return;
+          [actions[idx - 1], actions[idx]] = [actions[idx], actions[idx - 1]];
+          persistAndRender();
+        });
+
+        const downBtn = document.createElement('button');
+        downBtn.type = 'button';
+        downBtn.className = 'sp-mini-btn';
+        downBtn.textContent = '↓';
+        downBtn.disabled = idx === actions.length - 1;
+        downBtn.setAttribute('aria-label', `Move ${action.label} down`);
+        downBtn.title = 'Move down';
+        downBtn.addEventListener('click', () => {
+          if (idx >= actions.length - 1) return;
+          [actions[idx + 1], actions[idx]] = [actions[idx], actions[idx + 1]];
+          persistAndRender();
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'sp-mini-btn';
+        delBtn.textContent = '×';
+        delBtn.setAttribute('aria-label', `Remove ${action.label}`);
+        delBtn.title = 'Remove';
+        delBtn.addEventListener('click', () => {
+          actions.splice(idx, 1);
+          showError('');
+          persistAndRender();
+        });
+
+        ctrls.append(upBtn, downBtn, delBtn);
+        li.append(iconBox, info, ctrls);
+        listEl.appendChild(li);
+      });
+    }
+
+    if (iconSel) {
+      iconSel.textContent = '';
+      Object.entries(LOOKUP_ICONS).forEach(([key, spec]) => {
+        const opt = document.createElement('option');
+        opt.value = key;
+        opt.textContent = spec.name;
+        iconSel.appendChild(opt);
+      });
+    }
+
+    const presetLookup = new Map();
+    if (presetSel) {
+      presetSel.textContent = '';
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = 'Choose a preset or enter custom…';
+      presetSel.appendChild(placeholder);
+
+      LOOKUP_PRESET_GROUPS.forEach(({ group, items }, gi) => {
+        const og = document.createElement('optgroup');
+        og.label = group;
+        items.forEach((item, ii) => {
+          const id = `${gi}:${ii}`;
+          presetLookup.set(id, item);
+          const opt = document.createElement('option');
+          opt.value = id;
+          opt.textContent = item.label;
+          og.appendChild(opt);
+        });
+        presetSel.appendChild(og);
+      });
+
+      const customOpt = document.createElement('option');
+      customOpt.value = '__custom__';
+      customOpt.textContent = 'Custom URL…';
+      presetSel.appendChild(customOpt);
+
+      presetSel.addEventListener('change', () => {
+        showError('');
+        const val = presetSel.value;
+        if (!val) return;
+        if (val === '__custom__') {
+          if (labelInput) {
+            labelInput.value = '';
+            labelInput.focus();
+          }
+          if (iconSel) iconSel.value = 'link';
+          if (glyphInput) glyphInput.value = '';
+          if (urlInput) urlInput.value = '';
+          return;
+        }
+        const preset = presetLookup.get(val);
+        if (!preset) return;
+        if (labelInput) labelInput.value = preset.label;
+        if (iconSel) iconSel.value = preset.icon;
+        if (glyphInput) glyphInput.value = '';
+        if (urlInput) urlInput.value = preset.url;
+      });
+    }
+
+    if (form) {
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        showError('');
+        if (actions.length >= MAX_LOOKUP_ACTIONS) {
+          showError(`Maximum of ${MAX_LOOKUP_ACTIONS} lookup buttons reached.`);
+          return;
+        }
+        const label = (labelInput?.value || '').trim();
+        const url = (urlInput?.value || '').trim();
+        if (!label) {
+          showError('Enter a button label.', labelInput);
+          labelInput?.focus();
+          return;
+        }
+        if (!isValidLookupUrl(url)) {
+          showError('URL template must start with https:// or http://', urlInput);
+          urlInput?.focus();
+          return;
+        }
+        const entry = sanitizeAction({
+          label,
+          icon: iconSel?.value || 'link',
+          glyph: glyphInput?.value || '',
+          url,
+        });
+        if (!entry) {
+          showError('Invalid lookup button configuration.', urlInput);
+          return;
+        }
+        actions.push(entry);
+        persistAndRender();
+        if (presetSel) presetSel.value = '';
+        if (labelInput) labelInput.value = '';
+        if (glyphInput) glyphInput.value = '';
+        if (urlInput) urlInput.value = '';
+      });
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        actions = cloneDefaults();
+        showError('');
+        persistAndRender();
+      });
+    }
+
+    renderSettingsList();
+    if (loaded.hasCustom) {
+      renderRecordButtons();
     }
   }
 
@@ -319,11 +947,8 @@
     const buttons = Array.from(document.querySelectorAll('[data-layout-mode]'));
     if (!workspace) return;
 
-    function defaultSplit(mode) {
-      return mode === 'vertical' ? 52 : 58;
-    }
-
     function getSavedSplit(mode, allowUrl) {
+      if (mode === 'overlay') return null;
       if (allowUrl) {
         const urlSplit = parseFloat(SameplaceState.getParam('split'));
         if (!Number.isNaN(urlSplit) && urlSplit >= 20 && urlSplit <= 82) return urlSplit;
@@ -335,14 +960,36 @@
       } catch {
         // ignore
       }
-      return defaultSplit(mode);
+      return null;
     }
 
     function applyLayout(mode, persist, allowUrlSplit) {
-      const clean = mode === 'vertical' ? 'vertical' : 'horizontal';
-      const splitVal = getSavedSplit(clean, allowUrlSplit);
+      const clean = VALID_LAYOUTS.includes(mode) ? mode : 'horizontal';
+      const prev = workspace.dataset.layout;
       workspace.dataset.layout = clean;
-      workspace.style.setProperty('--sp-split-size', `${splitVal}%`);
+
+      let urlSplit = null;
+      if (clean === 'overlay') {
+        delete workspace.dataset.customSplit;
+        workspace.style.removeProperty('--sp-split-size');
+      } else if (clean === 'horizontal') {
+        const saved = getSavedSplit('horizontal', allowUrlSplit);
+        if (saved !== null) {
+          workspace.dataset.customSplit = 'true';
+          workspace.style.setProperty('--sp-split-size', `${saved}%`);
+          urlSplit = Math.round(saved);
+        } else {
+          delete workspace.dataset.customSplit;
+          workspace.style.removeProperty('--sp-split-size');
+        }
+      } else {
+        delete workspace.dataset.customSplit;
+        const saved = getSavedSplit('vertical', allowUrlSplit);
+        const splitVal = saved !== null ? saved : DEFAULT_VERTICAL_SPLIT;
+        workspace.style.setProperty('--sp-split-size', `${splitVal}%`);
+        urlSplit = Math.abs(splitVal - DEFAULT_VERTICAL_SPLIT) < 0.5 ? null : Math.round(splitVal);
+      }
+
       buttons.forEach((btn) => {
         btn.setAttribute('aria-pressed', String(btn.dataset.layoutMode === clean));
       });
@@ -353,19 +1000,23 @@
           // ignore
         }
       }
-      const isDefaultSplit = Math.abs(splitVal - defaultSplit(clean)) < 0.5;
-      SameplaceState.setParams({ view: clean, split: isDefaultSplit ? null : Math.round(splitVal) });
-      requestAnimationFrame(() => window.SameplaceMap?.resize());
+      SameplaceState.setParams({ view: clean, split: urlSplit });
+      requestAnimationFrame(() => {
+        window.SameplaceMap?.resize();
+        if (persist && prev !== clean) {
+          window.SameplaceMap?.recenter(false);
+        }
+      });
     }
 
     const urlView = SameplaceState.getParam('view');
     let initial = 'horizontal';
-    if (urlView === 'vertical' || urlView === 'horizontal') {
+    if (VALID_LAYOUTS.includes(urlView)) {
       initial = urlView;
     } else {
       try {
         const stored = localStorage.getItem(STORAGE_LAYOUT_KEY);
-        if (stored === 'vertical' || stored === 'horizontal') initial = stored;
+        if (VALID_LAYOUTS.includes(stored)) initial = stored;
       } catch {
         // ignore
       }
@@ -378,9 +1029,11 @@
 
     if (splitter) {
       let dragging = false;
+      let moved = false;
 
       splitter.addEventListener('pointerdown', (e) => {
         dragging = true;
+        moved = false;
         splitter.classList.add('is-dragging');
         splitter.setPointerCapture(e.pointerId);
         e.preventDefault();
@@ -388,12 +1041,14 @@
 
       splitter.addEventListener('pointermove', (e) => {
         if (!dragging) return;
+        moved = true;
         const rect = workspace.getBoundingClientRect();
         const isVertical = workspace.dataset.layout === 'vertical' && window.innerWidth > 860;
         const ratio = isVertical
           ? ((e.clientX - rect.left) / rect.width) * 100
           : ((e.clientY - rect.top) / rect.height) * 100;
         const clamped = Math.max(20, Math.min(82, ratio));
+        if (!isVertical) workspace.dataset.customSplit = 'true';
         workspace.style.setProperty('--sp-split-size', `${clamped.toFixed(1)}%`);
         window.SameplaceMap?.resize();
       });
@@ -405,33 +1060,45 @@
         if (e?.pointerId != null && splitter.hasPointerCapture(e.pointerId)) {
           splitter.releasePointerCapture(e.pointerId);
         }
-        const current = parseFloat(workspace.style.getPropertyValue('--sp-split-size'));
-        if (!Number.isNaN(current)) {
-          const mode = workspace.dataset.layout === 'vertical' ? 'vertical' : 'horizontal';
-          const key = mode === 'vertical' ? STORAGE_SPLIT_V_KEY : STORAGE_SPLIT_H_KEY;
-          try {
-            localStorage.setItem(key, current.toFixed(1));
-          } catch {
-            // ignore
+        if (moved) {
+          const current = parseFloat(workspace.style.getPropertyValue('--sp-split-size'));
+          if (!Number.isNaN(current)) {
+            const mode = workspace.dataset.layout === 'vertical' ? 'vertical' : 'horizontal';
+            const key = mode === 'vertical' ? STORAGE_SPLIT_V_KEY : STORAGE_SPLIT_H_KEY;
+            try {
+              localStorage.setItem(key, current.toFixed(1));
+            } catch {
+              // ignore
+            }
+            SameplaceState.setParams({ split: Math.round(current) });
           }
-          SameplaceState.setParams({ split: Math.round(current) });
+          window.SameplaceMap?.resize();
         }
-        window.SameplaceMap?.resize();
+        moved = false;
       }
 
       splitter.addEventListener('pointerup', stopDrag);
       splitter.addEventListener('pointercancel', stopDrag);
       splitter.addEventListener('dblclick', () => {
         const mode = workspace.dataset.layout === 'vertical' ? 'vertical' : 'horizontal';
-        const fallback = defaultSplit(mode);
-        workspace.style.setProperty('--sp-split-size', `${fallback}%`);
-        try {
-          localStorage.setItem(mode === 'vertical' ? STORAGE_SPLIT_V_KEY : STORAGE_SPLIT_H_KEY, String(fallback));
-        } catch {
-          // ignore
+        if (mode === 'horizontal') {
+          delete workspace.dataset.customSplit;
+          workspace.style.removeProperty('--sp-split-size');
+          try {
+            localStorage.removeItem(STORAGE_SPLIT_H_KEY);
+          } catch {
+            // ignore
+          }
+        } else {
+          workspace.style.setProperty('--sp-split-size', `${DEFAULT_VERTICAL_SPLIT}%`);
+          try {
+            localStorage.removeItem(STORAGE_SPLIT_V_KEY);
+          } catch {
+            // ignore
+          }
         }
         SameplaceState.setParams({ split: null });
-        window.SameplaceMap?.resize();
+        requestAnimationFrame(() => window.SameplaceMap?.resize());
       });
     }
   }
@@ -459,10 +1126,11 @@
       window.SameplaceMap?.recenter();
     },
     openMapsFor(recordIndex) {
-      const layout = document.getElementById('sp-workspace')?.dataset.layout === 'vertical' ? 'vertical' : 'horizontal';
+      const layout = document.getElementById('sp-workspace')?.dataset.layout || 'horizontal';
+      const viewClass = layout === 'horizontal' ? 'sp-view-horizontal' : 'sp-view-vertical';
       const link =
-        document.querySelector(`.sp-view-${layout} [data-gmaps-record="${recordIndex}"]`) ||
-        document.querySelector(`[data-gmaps-record="${recordIndex}"]`);
+        document.querySelector(`.${viewClass} .sp-rec-actions[data-rec-num="${recordIndex}"] a.sp-icon-link`) ||
+        document.querySelector(`.sp-rec-actions[data-rec-num="${recordIndex}"] a.sp-icon-link`);
       if (link?.href) window.open(link.href, '_blank', 'noopener,noreferrer');
     },
     focusNotes() {
@@ -476,6 +1144,8 @@
     initPopoverFallback();
     initKappaColors();
     initHighlightMatches();
+    initPinLeaderboard();
+    initLookupActions();
     initWorkspaceLayout();
     initPinHoverSync();
 

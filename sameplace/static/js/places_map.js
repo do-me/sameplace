@@ -317,8 +317,23 @@
     });
 
     function fitToPair(animate) {
+      const ws = document.getElementById('sp-workspace');
+      const isOverlay = interactive && ws?.dataset.layout === 'overlay' && window.innerWidth > 860;
+      let rightPad = 68;
+      if (isOverlay) {
+        const panelW = document.querySelector('.sp-panel')?.getBoundingClientRect().width || 0;
+        rightPad = Math.max(68, Math.min(Math.round(panelW + 40), Math.round(container.clientWidth * 0.65)));
+      }
       if (distM < 15) {
-        map.jumpTo({ center: [midLon, midLat], zoom: 18, pitch: 0, bearing: 0 });
+        map.jumpTo({
+          center: [midLon, midLat],
+          zoom: 18,
+          pitch: 0,
+          bearing: 0,
+          padding: isOverlay
+            ? { top: 24, bottom: 24, left: 24, right: rightPad }
+            : { top: 0, bottom: 0, left: 0, right: 0 },
+        });
         return;
       }
       const bounds = new window.maplibregl.LngLatBounds(
@@ -326,7 +341,7 @@
         [Math.max(cfg.a.lon, cfg.b.lon), Math.max(cfg.a.lat, cfg.b.lat)]
       );
       map.fitBounds(bounds, {
-        padding: interactive ? { top: 60, bottom: 72, left: 68, right: 68 } : 34,
+        padding: interactive ? { top: 60, bottom: 72, left: 68, right: rightPad } : 34,
         maxZoom: 18.5,
         duration: animate ? 350 : 0,
       });
@@ -612,7 +627,7 @@
 
     const api = {
       map,
-      recenter: () => fitToPair(true),
+      recenter: (animate = true) => fitToPair(animate !== false),
       toggleSatellite,
       setDefaultBasemap,
       resize: () => map.resize(),

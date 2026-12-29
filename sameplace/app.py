@@ -276,6 +276,7 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
         return redirect(url_for("labeling.label_pair", **_pair_path(S, key), **_ui_state_params(request.args)), code=302)
 
     subsequent_key = S.get_next_pair(mode, username, i=idx+1)
+    user_stats = S.get_top_labelers()
 
     if g.ft == "buildings":
         attr = None
@@ -289,7 +290,7 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
             executor.submit(map.create_buildings_pair_html, S, subsequent_key, next_fp)
     else:
         attr = S.get_candidate_attr(key)
-        pair_context = _places_pair_context(S, key, attr, username, mode, dataset)
+        pair_context = _places_pair_context(S, key, attr, username, mode, dataset, user_stats)
         map_file = None
 
     if mode == "review":
@@ -317,7 +318,7 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
             attr=attr,
             pair_context=pair_context,
             map_file=map_file,
-            user_stats=S.get_top_labelers(),
+            user_stats=user_stats,
             n_left=S.get_n_left(mode, username),
         ), 200
 
@@ -327,7 +328,7 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
         attr=attr,
         pair_context=pair_context,
         map_file=map_file,
-        user_stats=S.get_top_labelers(),
+        user_stats=user_stats,
         n_left=S.get_n_left(mode, username),
     ), 200
 
@@ -572,7 +573,7 @@ def _ui_state_params(mapping) -> Dict[str, str]:
         return {}
     out = {}
     view = (mapping.get("view") or "").strip()
-    if view in ("horizontal", "vertical"):
+    if view in ("horizontal", "vertical", "overlay"):
         out["view"] = view
     style = (mapping.get("style") or "").strip()
     if style and len(style) <= 500:
@@ -588,6 +589,27 @@ def _ui_state_params(mapping) -> Dict[str, str]:
     return out
 
 
+def _current_user_stats(S: State, username: Optional[str], user_stats: Optional[List[Dict]]) -> Optional[Dict]:
+    """Return count and Cohen's kappa for the active annotator, even if outside top 5."""
+    if not username:
+        return None
+    for entry in user_stats or []:
+        if entry.get("username") == username:
+            return {
+                "username": username,
+                "count": int(entry.get("count", 0)),
+                "kappa": entry.get("kappa", float("nan")),
+            }
+    unique = S._unique_results(include_unsure=True)
+    count = int((unique["username"] == username).sum()) if not unique.empty else 0
+    kappa = S._inter_annotator_agreement({username}).get(username, float("nan")) if count > 0 else float("nan")
+    return {"username": username, "count": count, "kappa": kappa}
+
+
+def _clean_attr(value) -> str:
+    return "" if value in (None, "", MISSING) else str(value).strip()
+
+
 def _places_pair_context(
     S: State,
     key: tuple,
@@ -595,6 +617,7 @@ def _places_pair_context(
     username: Optional[str],
     mode: Optional[str],
     dataset: Optional[str],
+    user_stats: Optional[List[Dict]] = None,
 ) -> Dict:
     """Build structured presentation metadata for the places pair-comparison UI."""
     geom_a, geom_b = S.data.geometries(key)
@@ -624,20 +647,45 @@ def _places_pair_context(
                     user_note = "" if pd.isna(raw_note) else str(raw_note)
                 break
 
+    maps_query_a = _lookup_query(attr_a, loc_a)
+    maps_query_b = _lookup_query(attr_b, loc_b)
+    web_query_a = _web_search_query(attr_a)
+    web_query_b = _web_search_query(attr_b)
+    websites_a = _parse_urls(attr_a.get("website"))
+    websites_b = _parse_urls(attr_b.get("website"))
+    socials_a = _parse_urls(attr_a.get("socials"))
+    socials_b = _parse_urls(attr_b.get("socials"))
+
+    def lookup_payload(rec, rec_id, point, maps_q, web_q, websites):
+        return {
+            "name": _clean_attr(rec.get("name")),
+            "address": _clean_attr(rec.get("address")),
+            "query": maps_q,
+            "web_query": web_q,
+            "lat": f"{point.y:.6f}",
+            "lon": f"{point.x:.6f}",
+            "phone": _clean_attr(rec.get("phone")),
+            "email": _clean_attr(rec.get("email")),
+            "website": websites[0]["href"] if websites else "",
+            "brand": _clean_attr(rec.get("brand")),
+            "provider": _clean_attr(rec.get("provider")),
+            "id": str(rec_id),
+        }
+
     map_config = {
         "a": {
             "lat": round(loc_a.y, 6),
             "lon": round(loc_a.x, 6),
-            "name": "" if attr_a.get("name") == MISSING else str(attr_a.get("name", "")),
-            "taxonomy": "" if attr_a.get("taxonomy") == MISSING else str(attr_a.get("taxonomy", "")),
-            "provider": "" if attr_a.get("provider") == MISSING else str(attr_a.get("provider", "")),
+            "name": _clean_attr(attr_a.get("name")),
+            "taxonomy": _clean_attr(attr_a.get("taxonomy")),
+            "provider": _clean_attr(attr_a.get("provider")),
         },
         "b": {
             "lat": round(loc_b.y, 6),
             "lon": round(loc_b.x, 6),
-            "name": "" if attr_b.get("name") == MISSING else str(attr_b.get("name", "")),
-            "taxonomy": "" if attr_b.get("taxonomy") == MISSING else str(attr_b.get("taxonomy", "")),
-            "provider": "" if attr_b.get("provider") == MISSING else str(attr_b.get("provider", "")),
+            "name": _clean_attr(attr_b.get("name")),
+            "taxonomy": _clean_attr(attr_b.get("taxonomy")),
+            "provider": _clean_attr(attr_b.get("provider")),
         },
         "distance_m": round(distance_m),
         "distance_label": spatial.format_distance(distance_m),
@@ -655,19 +703,24 @@ def _places_pair_context(
         "record_id_b": id_b,
         "provider_a": provider_a,
         "provider_b": provider_b,
-        "maps_query_a": _lookup_query(attr_a, loc_a),
-        "maps_query_b": _lookup_query(attr_b, loc_b),
-        "web_query_a": _web_search_query(attr_a),
-        "web_query_b": _web_search_query(attr_b),
-        "websites_a": _parse_urls(attr_a.get("website")),
-        "websites_b": _parse_urls(attr_b.get("website")),
-        "socials_a": _parse_urls(attr_a.get("socials")),
-        "socials_b": _parse_urls(attr_b.get("socials")),
+        "maps_query_a": maps_query_a,
+        "maps_query_b": maps_query_b,
+        "web_query_a": web_query_a,
+        "web_query_b": web_query_b,
+        "websites_a": websites_a,
+        "websites_b": websites_b,
+        "socials_a": socials_a,
+        "socials_b": socials_b,
+        "lookup_records": {
+            "A": lookup_payload(attr_a, id_a, loc_a, maps_query_a, web_query_a, websites_a),
+            "B": lookup_payload(attr_b, id_b, loc_b, maps_query_b, web_query_b, websites_b),
+        },
         "field_status": _compare_place_attrs(attr_a, attr_b),
         "total_pairs": total_pairs,
         "done_pairs": done_pairs,
         "progress_pct": progress_pct,
         "current_user": username or "",
+        "current_user_stats": _current_user_stats(S, username, user_stats),
         "current_dataset": dataset or "",
         "current_mode": mode or "",
         "user_vote": user_vote,
@@ -754,10 +807,16 @@ def _norm_url_set(raw) -> set:
     return {u["label"].casefold().rstrip("/") for u in urls}
 
 
+def _norm_email_set(raw) -> set:
+    if raw in (None, "", MISSING):
+        return set()
+    return {part.strip().casefold() for part in str(raw).split(",") if part.strip()}
+
+
 def _compare_place_attrs(attr_a: Dict, attr_b: Dict) -> Dict[str, str]:
     """Classify each display attribute as 'same', 'diff', 'one_missing', or 'both_missing'."""
     status = {}
-    for field in ("name", "address", "taxonomy", "phone", "website", "socials", "brand", "operating_status", "provider"):
+    for field in ("name", "address", "taxonomy", "phone", "website", "socials", "email", "brand", "operating_status", "provider"):
         va, vb = attr_a.get(field), attr_b.get(field)
         a_missing = va in (None, "", MISSING)
         b_missing = vb in (None, "", MISSING)
@@ -769,6 +828,9 @@ def _compare_place_attrs(attr_a: Dict, attr_b: Dict) -> Dict[str, str]:
             status[field] = "same" if _phones_match(va, vb) else "diff"
         elif field in ("website", "socials"):
             sa, sb = _norm_url_set(va), _norm_url_set(vb)
+            status[field] = "same" if (sa and sb and bool(sa & sb)) else "diff"
+        elif field == "email":
+            sa, sb = _norm_email_set(va), _norm_email_set(vb)
             status[field] = "same" if (sa and sb and bool(sa & sb)) else "diff"
         else:
             status[field] = "same" if _norm_text(va) == _norm_text(vb) else "diff"

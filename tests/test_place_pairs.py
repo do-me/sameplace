@@ -33,27 +33,28 @@ def test_load_place_pairs(pairs_path):
         "phone": "+1 555 0100, +1 555 0101",
         "website": "https://example.com",
         "socials": "https://www.facebook.com/a, https://www.instagram.com/a",
+        "email": "info@example.com",
         "brand": "Starbucks",
         "confidence": 0.88,
         "operating_status": "open",
         "provider": "foursquare",
     }
     assert list(attr_new) == [
-        "name", "address", "taxonomy", "phone", "website", "socials", "brand", "confidence", "operating_status", "provider",
+        "name", "address", "taxonomy", "phone", "website", "socials", "email", "brand", "confidence", "operating_status", "provider",
     ]
 
 
 def test_missing_display_attributes_are_marked(write_pairs):
     row = pair(
-        place("a", "meta", 0, 0, None, phones=None, taxonomy=None, socials=[], brand=None),
+        place("a", "meta", 0, 0, None, phones=None, taxonomy=None, socials=[], emails=[], brand=None),
         dict(id="b", dataset="meta", lon=0, lat=0, name="B", taxonomy={"primary": None, "hierarchy": None},
-             socials=None, brand={"wikidata": "Q37158", "names": None}),
+             socials=None, emails=None, brand={"wikidata": "Q37158", "names": None}),
     )
 
     attr_existing, attr_new = PlacePairs.load(write_pairs([row])).attributes(("a", "meta", "b", "meta"))
 
     for attrs in (attr_new, attr_existing):
-        assert attrs["taxonomy"] == attrs["socials"] == attrs["brand"] == MISSING  # no fallback to basic_category / wikidata
+        assert attrs["taxonomy"] == attrs["socials"] == attrs["email"] == attrs["brand"] == MISSING  # no fallback to basic_category / wikidata
         assert "category" not in attrs
     assert attr_new["name"] == attr_new["phone"] == MISSING
 

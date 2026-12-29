@@ -8,7 +8,7 @@ from shapely.geometry import Point
 BUILDINGS_ZIP = Path(__file__).parents[1] / "sameplace" / "data" / "tutorial-neighborhood.zip"
 
 
-def place(id, dataset, lon, lat, name, prefix="", **extra):
+def place(id, dataset, lon, lat, name, prefix="", emails=("info@example.com",), **extra):
     """One side of a pair in the Overture places schema (the subset used by the labeling tool)."""
     record = {
         "id": id,
@@ -19,6 +19,7 @@ def place(id, dataset, lon, lat, name, prefix="", **extra):
         "confidence": 0.87654,
         "websites": ["https://example.com"],
         "socials": ["https://www.facebook.com/a", "https://www.instagram.com/a"],
+        "emails": list(emails) if isinstance(emails, tuple) else emails,
         "brand": {"wikidata": "Q37158", "names": {"primary": "Starbucks", "rules": None}},
         "phones": ["+1 555 0100", "+1 555 0101"],
         "addresses": [{"freeform": "1 Main St", "locality": "Springfield", "postcode": "12345", "region": "IL", "country": "US"}],

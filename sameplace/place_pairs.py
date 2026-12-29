@@ -190,6 +190,7 @@ def _display_attrs(row: dict, prefix: str) -> dict:
         "phone": _join(get("phones")),
         "website": _join(get("websites")),
         "socials": _join(get("socials")),
+        "email": _join(get("emails")),
         "brand": _field(get("brand"), "names", "primary"),
         "confidence": None if _is_blank(confidence) else round(float(confidence), 2),
         "operating_status": get("operating_status"),

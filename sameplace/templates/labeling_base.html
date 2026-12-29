@@ -14,6 +14,37 @@
 {% set on_review = request.endpoint.endswith('review_pair') %}
 
 {% if g.ft == 'places' %}
+{% macro leaderboard_body(stats, current_user) %}
+  {% if stats %}
+  <table class="sp-stats-table">
+    <thead>
+      <tr>
+        <th>User</th>
+        <th>Labeled</th>
+        <th title="Inter-Annotator Agreement (Cohen's Kappa)">&kappa;</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in stats %}
+      <tr class="{{ 'is-current-user' if current_user and entry.username == current_user else '' }}">
+        <td>{{ entry.username }}</td>
+        <td>{{ entry.count }}</td>
+        <td>
+          {% if entry.kappa == entry.kappa %}
+            <span class="sp-kappa" data-kappa="{{ entry.kappa }}">{{ '%.2f'|format(entry.kappa) }}</span>
+          {% else %}
+            —
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="sp-stats-sub">No labels recorded yet in this dataset.</p>
+  {% endif %}
+{% endmacro %}
+
 <div class="sp-shell">
   <header class="sp-topbar">
     <a href="{{ feature_url('labeling.home_pair') }}" class="sp-brand" title="Back to Places setup">
@@ -59,7 +90,7 @@
       </a>
 
       <button type="button" class="sp-tool-btn sp-stats-trigger" popovertarget="places-stats-popover" title="Annotator progress &amp; Cohen's Kappa">
-        Stats{% if pair_context and pair_context.current_user %}<span class="sp-hide-compact"> ({{ pair_context.current_user }})</span>{% endif %}
+        <span>Stats</span>{% if pair_context and pair_context.current_user_stats %}{% set ustats = pair_context.current_user_stats %}<span class="sp-hide-compact">({{ ustats.username }}{% if ustats.count > 0 %}: {{ ustats.count }}{% if ustats.kappa == ustats.kappa %}, &kappa;&nbsp;<span class="sp-kappa" data-kappa="{{ ustats.kappa }}">{{ '%.2f'|format(ustats.kappa) }}</span>{% endif %}{% endif %})</span>{% elif pair_context and pair_context.current_user %}<span class="sp-hide-compact">({{ pair_context.current_user }})</span>{% endif %}
       </button>
 
       <a href="{{ url_for('labeling.download_results') }}" class="sp-tool-btn" title="Download labeled-pairs.csv">
@@ -84,6 +115,17 @@
       {% if pair_context and pair_context.map_config %}
       <div id="places-map" class="sp-places-map" data-map-config='{{ pair_context.map_config | tojson }}'></div>
       {% endif %}
+
+      <aside id="places-pinned-stats" class="sp-pinned-stats" aria-label="Pinned leaderboard">
+        <div class="sp-stats-head">
+          <h2>Leaderboard</h2>
+          <div class="sp-pinned-stats-meta">
+            <span class="sp-stats-sub">{{ n_left }} {{ 'labeled' if on_review else 'left' }}</span>
+            <button type="button" id="sp-unpin-leaderboard" class="sp-unpin-btn" aria-label="Unpin leaderboard" title="Unpin leaderboard">&times;</button>
+          </div>
+        </div>
+        {{ leaderboard_body(user_stats, pair_context.current_user if pair_context else '') }}
+      </aside>
     </section>
 
     <div id="sp-splitter" class="sp-splitter" role="separator" aria-label="Drag to resize map and comparison table" title="Drag to resize (double-click to reset)"></div>
@@ -100,34 +142,7 @@
       <h2>Leaderboard</h2>
       <span class="sp-stats-sub">{{ n_left }} {{ 'labeled' if on_review else 'left' }}</span>
     </div>
-    {% if user_stats %}
-    <table class="sp-stats-table">
-      <thead>
-        <tr>
-          <th>User</th>
-          <th>Labeled</th>
-          <th title="Inter-Annotator Agreement (Cohen's Kappa)">&kappa;</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for entry in user_stats %}
-        <tr>
-          <td>{{ entry.username }}</td>
-          <td>{{ entry.count }}</td>
-          <td>
-            {% if entry.kappa == entry.kappa %}
-              <span class="sp-kappa" data-kappa="{{ entry.kappa }}">{{ '%.2f'|format(entry.kappa) }}</span>
-            {% else %}
-              —
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    {% else %}
-    <p class="sp-stats-sub">No labels recorded yet in this dataset.</p>
-    {% endif %}
+    {{ leaderboard_body(user_stats, pair_context.current_user if pair_context else '') }}
   </div>
 </div>
 
@@ -137,27 +152,105 @@
       <h2>Settings</h2>
     </div>
 
-    <label class="sp-setting-toggle" for="sp-setting-highlight-matches">
-      <span class="sp-setting-toggle-text">
-        <span class="sp-setting-label">Highlight matching fields</span>
-        <span class="sp-setting-help">Shade cells green when Record A and B match</span>
-      </span>
-      <input type="checkbox"
-             id="sp-setting-highlight-matches"
-             class="sp-switch-input"
-             switch
-             checked />
-    </label>
+    <section class="sp-setting-section" aria-labelledby="sp-sec-matching">
+      <h3 id="sp-sec-matching" class="sp-setting-section-title">Matching fields</h3>
+      <label class="sp-setting-toggle" for="sp-setting-highlight-matches">
+        <span class="sp-setting-toggle-text">
+          <span class="sp-setting-label">Highlight matching fields</span>
+          <span class="sp-setting-help">Shade cells when Record A and B match</span>
+        </span>
+        <input type="checkbox"
+               id="sp-setting-highlight-matches"
+               class="sp-switch-input"
+               switch
+               checked />
+      </label>
 
-    <div class="sp-setting-field">
-      <label class="sp-setting-label" for="sp-setting-thematic-basemap">Default thematic basemap</label>
-      <select id="sp-setting-thematic-basemap" class="sp-select sp-setting-select"></select>
-    </div>
+      <div id="sp-setting-color-row" class="sp-setting-color-row">
+        <label class="sp-setting-label" for="sp-setting-match-color">Highlight color</label>
+        <div class="sp-color-controls">
+          <input type="color"
+                 id="sp-setting-match-color"
+                 class="sp-color-input"
+                 value="#16a34a"
+                 aria-label="Match highlight color" />
+          <span id="sp-setting-match-color-hex" class="sp-color-hex">#16a34a</span>
+          <button type="button" id="sp-setting-match-color-reset" class="sp-mini-btn" disabled>Reset</button>
+        </div>
+      </div>
+    </section>
 
-    <div class="sp-setting-field">
-      <label class="sp-setting-label" for="sp-setting-satellite-basemap">Default satellite basemap</label>
-      <select id="sp-setting-satellite-basemap" class="sp-select sp-setting-select"></select>
-    </div>
+    <section class="sp-setting-section" aria-labelledby="sp-sec-map">
+      <h3 id="sp-sec-map" class="sp-setting-section-title">Map &amp; display</h3>
+      <div class="sp-setting-grid">
+        <div class="sp-setting-field">
+          <label class="sp-setting-label" for="sp-setting-thematic-basemap">Default thematic basemap</label>
+          <select id="sp-setting-thematic-basemap" class="sp-select sp-setting-select"></select>
+        </div>
+
+        <div class="sp-setting-field">
+          <label class="sp-setting-label" for="sp-setting-satellite-basemap">Default satellite basemap</label>
+          <select id="sp-setting-satellite-basemap" class="sp-select sp-setting-select"></select>
+        </div>
+      </div>
+
+      <label class="sp-setting-toggle" for="sp-setting-pin-leaderboard">
+        <span class="sp-setting-toggle-text">
+          <span class="sp-setting-label">Pin leaderboard on map</span>
+          <span class="sp-setting-help">Keep annotator stats visible on the map</span>
+        </span>
+        <input type="checkbox"
+               id="sp-setting-pin-leaderboard"
+               class="sp-switch-input"
+               switch />
+      </label>
+    </section>
+
+    <section class="sp-setting-section" aria-labelledby="sp-sec-lookup">
+      <div class="sp-setting-section-head">
+        <h3 id="sp-sec-lookup" class="sp-setting-section-title">Lookup buttons</h3>
+        <button type="button" id="sp-lookup-reset" class="sp-mini-btn">Reset defaults</button>
+      </div>
+
+      <ul id="sp-lookup-list" class="sp-lookup-list" aria-label="Active lookup buttons"></ul>
+
+      <form id="sp-lookup-add-form" class="sp-lookup-form" novalidate>
+        <select id="sp-lookup-preset" class="sp-select sp-setting-select" aria-label="Add button preset"></select>
+
+        <div class="sp-lookup-row">
+          <input type="text"
+                 id="sp-lookup-label"
+                 class="sp-input sp-lookup-input"
+                 placeholder="Label"
+                 maxlength="40"
+                 aria-label="Button label" />
+          <select id="sp-lookup-icon" class="sp-select sp-setting-select sp-lookup-icon-select" aria-label="Button icon"></select>
+          <input type="text"
+                 id="sp-lookup-glyph"
+                 class="sp-input sp-lookup-input sp-lookup-glyph-input"
+                 placeholder="or 🗺"
+                 maxlength="2"
+                 aria-label="Optional custom glyph or emoji" />
+        </div>
+
+        <div class="sp-lookup-url-row">
+          <input type="text"
+                 id="sp-lookup-url"
+                 class="sp-input sp-lookup-input sp-lookup-url-input"
+                 placeholder="https://example.com/?q={query}"
+                 aria-label="URL template" />
+          <button type="submit" id="sp-lookup-add-btn" class="sp-mini-btn sp-mini-btn-primary">Add</button>
+        </div>
+
+        <div id="sp-lookup-error" class="sp-lookup-error" role="alert" hidden></div>
+
+        <p class="sp-lookup-tokens">
+          Tokens: <code>{name}</code> <code>{address}</code> <code>{query}</code> <code>{web_query}</code>
+          <code>{lat}</code> <code>{lon}</code> <code>{phone}</code> <code>{email}</code>
+          <code>{website}</code> <code>{brand}</code> <code>{provider}</code> <code>{id}</code>
+        </p>
+      </form>
+    </section>
   </div>
 </div>
 
