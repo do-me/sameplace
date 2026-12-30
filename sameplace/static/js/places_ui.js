@@ -287,18 +287,25 @@
     }
     if (hasNative) return;
 
+    const setOpen = (popover, open) => {
+      const wasOpen = popover.classList.contains(':popover-open');
+      if (wasOpen === open) return;
+      popover.classList.toggle(':popover-open', open);
+      popover.dispatchEvent(Object.assign(new Event('toggle'), { newState: open ? 'open' : 'closed' }));
+    };
+
     pairs.forEach(({ trigger, target }) => {
       trigger.addEventListener('click', () => {
         const willOpen = !target.classList.contains(':popover-open');
-        pairs.forEach((p) => p.target !== target && p.target.classList.remove(':popover-open'));
-        target.classList.toggle(':popover-open', willOpen);
+        pairs.forEach((p) => p.target !== target && setOpen(p.target, false));
+        setOpen(target, willOpen);
         if (willOpen) positionPopoverFallback(trigger, target);
       });
     });
 
     document.addEventListener('click', (e) => {
       pairs.forEach(({ trigger, target }) => {
-        if (!eventHitsAny(e, target, trigger)) target.classList.remove(':popover-open');
+        if (!eventHitsAny(e, target, trigger)) setOpen(target, false);
       });
     });
 
@@ -306,7 +313,7 @@
       if (e.key !== 'Escape') return;
       const open = pairs.find((p) => p.target.classList.contains(':popover-open'));
       if (!open) return;
-      open.target.classList.remove(':popover-open');
+      setOpen(open.target, false);
       open.trigger.focus({ preventScroll: true });
     });
   }
@@ -711,6 +718,7 @@
 
     const showError = (msg, badInput) => {
       [labelInput, urlInput, keyAInput, keyBInput].forEach((inp) => inp?.removeAttribute('aria-invalid'));
+      listEl?.querySelectorAll('[aria-invalid]').forEach((inp) => inp.removeAttribute('aria-invalid'));
       if (!errorEl) return;
       errorEl.textContent = msg || '';
       errorEl.hidden = !msg;
