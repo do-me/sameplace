@@ -209,7 +209,7 @@ def start_session():
     label_mode = request.form.get("labelmode")
     dataset = request.form.get("dataset")
 
-    if not username or not re.match(r"^[a-zA-Z0-9_-]+$", username):
+    if not username or username == "unknown" or not re.match(r"^[a-zA-Z0-9_-]+$", username):
         return "Invalid username", 400
 
     if label_mode not in ["all", "remaining", "cross-validate", "resolve-inconsistencies"]:

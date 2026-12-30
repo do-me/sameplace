@@ -550,6 +550,10 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
   flex: none;
 }
 
+@media (hover: hover) {
+  .sp-float-btn:hover { color: var(--sp-ink); border-color: var(--sp-border-strong); }
+}
+
 .sp-float-btn[aria-pressed="true"] {
   background: var(--sp-rec-a-tint);
   border-color: var(--omf-blue);
@@ -719,6 +723,10 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
 .sp-cell-copy:focus-visible,
 .sp-cell-copy[data-copied],
 .sp-cell-copy[data-failed] { opacity: 1; }
+
+@media (hover: hover) {
+  .copy-button:hover { background: rgb(255 255 255 / 0.85); border-color: var(--sp-border); color: var(--omf-navy); box-shadow: var(--sp-shadow-sm); }
+}
 
 .copy-button .icon-check, .copy-button[data-copied] .icon-copy { display: none; }
 .copy-button[data-copied] { color: var(--sp-match); }
@@ -1260,6 +1268,9 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
   cursor: pointer;
   flex: none;
 }
+@media (hover: hover) {
+  .sp-icon-picker-trigger:hover { background: var(--sp-subtle); border-color: var(--omf-blue); }
+}
 .sp-icon-picker-trigger[aria-expanded="true"] { border-color: var(--omf-blue); background: var(--sp-rec-a-tint); }
 .sp-icon-picker-preview { display: inline-flex; align-items: center; justify-content: center; inline-size: 16px; block-size: 16px; }
 .sp-icon-picker-caret { color: var(--sp-ink-muted); flex: none; }
@@ -1286,6 +1297,9 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
   line-height: 1;
   cursor: pointer;
 }
+@media (hover: hover) {
+  .sp-picker-item:hover { background: var(--sp-subtle); border-color: var(--sp-border); color: var(--omf-navy); }
+}
 .sp-picker-item[aria-pressed="true"] { background: var(--sp-rec-a-tint); border-color: var(--omf-blue); color: var(--omf-navy); }
 
 .sp-emoji-search-row { display: flex; align-items: center; gap: 0.3rem; margin-block-end: 0.4rem; }
@@ -1310,6 +1324,9 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
   color: var(--sp-ink-secondary);
   cursor: pointer;
   transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+@media (hover: hover) {
+  .sp-token-chip:hover { background: var(--sp-rec-a-tint); border-color: var(--omf-blue); color: var(--omf-navy); }
 }
 .sp-token-chip:active { background: var(--sp-hover); }
 
@@ -1496,13 +1513,9 @@ body.sp-centered-body { min-block-size: 100dvh; display: grid; place-content: ce
 
 @media (hover: hover) {
   .sp-unpin-btn:hover { background: var(--sp-subtle); border-color: var(--sp-border); color: var(--sp-ink); }
-  .sp-icon-link:hover, .copy-button:hover { background: rgb(255 255 255 / 0.85); border-color: var(--sp-border); color: var(--omf-navy); box-shadow: var(--sp-shadow-sm); }
-  .sp-float-btn:hover { color: var(--sp-ink); border-color: var(--sp-border-strong); }
+  .sp-icon-link:hover { background: rgb(255 255 255 / 0.85); border-color: var(--sp-border); color: var(--omf-navy); box-shadow: var(--sp-shadow-sm); }
   .sp-mini-btn:hover:not(:disabled) { background: var(--sp-subtle); color: var(--sp-ink); }
   .sp-mini-btn-primary:hover:not(:disabled) { background: var(--omf-dark); border-color: var(--omf-dark); color: #ffffff; }
-  .sp-icon-picker-trigger:hover { background: var(--sp-subtle); border-color: var(--omf-blue); }
-  .sp-picker-item:hover { background: var(--sp-subtle); border-color: var(--sp-border); color: var(--omf-navy); }
-  .sp-token-chip:hover { background: var(--sp-rec-a-tint); border-color: var(--omf-blue); color: var(--omf-navy); }
 }
 
 @media (pointer: coarse) {

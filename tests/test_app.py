@@ -581,6 +581,12 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     assert stale_parsed.path == "/places/"
     assert parse_qs(stale_parsed.query) == {"view": ["vertical"], "float": ["1"], "pin": ["1"]}
 
+    # Reserved sentinel username="unknown" is rejected by /start-session
+    assert fresh_client.post(
+        "/start-session",
+        data={"username": "unknown", "labelmode": "remaining", "dataset": "pairs"},
+    ).status_code == 400
+
     # Places session with username="unknown" or blank asks who it is (redirects to /places/?<config>)
     for bad_user in ("unknown", ""):
         anon_client = app.test_client()
