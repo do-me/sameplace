@@ -55,7 +55,7 @@ export function el(tag, attrs, ...children) {
 }
 
 export function isSafeCustomUrl(raw, maxLen = 2048) {
-  if (typeof raw !== 'string' || !raw || raw.length > maxLen || /[\s\u0000-\u001f\u007f]/.test(raw)) {
+  if (typeof raw !== 'string' || !raw || raw.length > maxLen || raw.includes('\\') || /[\s\u0000-\u001f\u007f]/.test(raw)) {
     return false;
   }
   try {

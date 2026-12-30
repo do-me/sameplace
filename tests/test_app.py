@@ -353,7 +353,7 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'integrity="sha384-',
         'crossorigin="anonymous"',
         '<script type="importmap">',
-        'maplibre-gl-worker.mjs',
+        'maplibre-gl@6.23.1/dist/maplibre-gl.mjs',
         '<script type="module" src="/static/js/places_ui.js">',
         '<script type="module" src="/static/js/places_map.js">',
         'data-label="renamed_rebranded"',
@@ -750,7 +750,16 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     assert bad_resp.status_code == 302
     assert urlsplit(bad_resp.headers["Location"]).query == ""
 
-    for bad_style in ("https://", "bad style", "data:text/html,hi", "http://[::1", "http://evil.example.com/style.json"):
+    for bad_style in (
+        "https://",
+        "bad style",
+        "data:text/html,hi",
+        "http://[::1",
+        "http://evil.example.com/style.json",
+        "http://evil.com\\@localhost/style.json",
+        "http://localhost:badport/style.json",
+        "https://example.com:99999/style.json",
+    ):
         r = client.get(f"/places/label?{urlencode({'style': bad_style})}")
         assert r.status_code == 302
         assert urlsplit(r.headers["Location"]).query == ""

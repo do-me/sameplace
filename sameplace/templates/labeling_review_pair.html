@@ -136,6 +136,12 @@
         const handled = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'r', 'R', 'g', 'G', 's', 'S', 'c', 'C']);
         const isLookupKey = !handled.has(event.key) && Boolean(window.SameplaceUI?.hasLookupShortcut(event.key));
         if (!handled.has(event.key) && !isLookupKey) return;
+        // Let horizontal arrow keys scroll the table when it has focus and overflows
+        if (
+            (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+            ae?.classList?.contains('sp-table-scroll') &&
+            ae.scrollWidth > ae.clientWidth
+        ) return;
         event.preventDefault();
         if (event.repeat) return;
         handleReviewKey(event.key);

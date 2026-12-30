@@ -56,12 +56,13 @@ def format_notes(notes: dict) -> str:
 
 def is_safe_custom_url(raw: str, max_len: int = 2048) -> bool:
     """Allow https:// URLs everywhere, plus http:// only for local development hosts."""
-    if not isinstance(raw, str) or not raw or len(raw) > max_len:
+    if not isinstance(raw, str) or not raw or len(raw) > max_len or "\\" in raw:
         return False
     if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in raw):
         return False
     try:
         parsed = urlsplit(raw)
+        _ = parsed.port
     except ValueError:
         return False
     scheme = parsed.scheme.lower()

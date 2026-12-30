@@ -7,6 +7,8 @@
 
 import { MAX_PARAM_LEN, STYLE_ID_RE, el, isSafeCustomUrl } from './places_core.js';
 
+const MAPLIBRE_WORKER_URL = 'https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl-worker.mjs';
+const MAPLIBRE_WORKER_SRI = 'sha384-MJFPzhRoR8RQY3I/RZGnXEirJ79TFbwW2imAqN2rAevm/S8dHKh4Qn8kVMsSpFIE';
 const DEFAULT_THEMATIC_ID = 'osm-vector';
 const DEFAULT_SATELLITE_ID = 'esri-hybrid';
 const MAX_CUSTOM_STYLES = 10;
@@ -304,6 +306,31 @@ function initBasemapSettings() {
   renderCustomStylesList();
 }
 
+let verifiedWorkerBlobUrl = null;
+let verifiedWorkerPromise = null;
+
+async function loadVerifiedWorkerBlobUrl() {
+  if (verifiedWorkerBlobUrl) return verifiedWorkerBlobUrl;
+  if (!verifiedWorkerPromise) {
+    verifiedWorkerPromise = fetch(MAPLIBRE_WORKER_URL, {
+      integrity: MAPLIBRE_WORKER_SRI,
+      mode: 'cors',
+      credentials: 'omit',
+    })
+      .then(async (resp) => {
+        if (!resp.ok) throw new Error(`MapLibre worker fetch failed (${resp.status})`);
+        const code = await resp.text();
+        verifiedWorkerBlobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+        return verifiedWorkerBlobUrl;
+      })
+      .catch((err) => {
+        verifiedWorkerPromise = null;
+        throw err;
+      });
+  }
+  return verifiedWorkerPromise;
+}
+
 function renderMapFallback(container, cfg, reason) {
   const fmt = (r) => `${Number(r.lat).toFixed(5)}, ${Number(r.lon).toFixed(5)}`;
   container.replaceChildren(
@@ -327,8 +354,10 @@ async function initPlacesMap(container) {
   if (!cfg.a || !cfg.b) return null;
 
   let maplibregl;
+  let workerBlobUrl;
   try {
-    maplibregl = await import('maplibre-gl');
+    [maplibregl, workerBlobUrl] = await Promise.all([import('maplibre-gl'), loadVerifiedWorkerBlobUrl()]);
+    maplibregl.setWorkerUrl(workerBlobUrl);
   } catch (err) {
     console.warn('MapLibre GL failed to load:', err);
     renderMapFallback(container, cfg, 'Could not load MapLibre GL JS.');
