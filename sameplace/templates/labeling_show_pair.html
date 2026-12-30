@@ -231,6 +231,11 @@
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae?.isContentEditable) return;
 
         {% if places %}
+        if (event.key === '?') {
+            event.preventDefault();
+            if (!event.repeat) window.SameplaceUI?.toggleShortcuts();
+            return;
+        }
         if (window.SameplaceUI?.hasOpenPopover()) return;
 
         const handled = new Set([

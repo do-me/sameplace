@@ -173,7 +173,7 @@ def test_buildings_pair_url_unchanged(tmp_path):
     resp = client.get(url)
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
-    for places_only in ("places-settings-popover", "places.css", "places_ui.js", "places_map.js"):
+    for places_only in ("places-settings-popover", "places-shortcuts-popover", "sp-shortcuts-trigger", "places.css", "places_ui.js", "places_map.js"):
         assert places_only not in html
     assert 'href="/buildings/review"' in html
 
@@ -284,6 +284,11 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'aria-label="Copy Record B address"',
         'popovertarget="places-settings-popover"',
         'id="places-settings-popover"',
+        'class="sp-tool-btn sp-tool-btn-icon sp-shortcuts-trigger"',
+        'popovertarget="places-shortcuts-popover"',
+        'id="places-shortcuts-popover"',
+        'id="sp-shortcuts-lookup-group"',
+        'id="sp-shortcuts-lookup-list"',
         'id="places-pinned-stats"',
         'id="sp-unpin-leaderboard"',
         'id="sp-setting-highlight-matches"',
@@ -802,6 +807,9 @@ def test_places_review_and_tutorial_render_cleanly(app, client):
     assert '<span class="sp-review-mode-tag">Review</span>' in review
     assert "sp-mode-switch" not in review
     assert 'id="places-settings-popover"' in review
+    assert 'id="places-shortcuts-popover"' in review
+    assert 'sp-shortcuts-trigger' in review
+    assert 'Relabel pair' in review
     assert 'data-layout-mode="horizontal"' in review
     assert 'data-layout-mode="vertical"' in review
     match = re.search(r"function relabel\(\)\s*\{\s*window\.location\.href\s*=\s*withUiState\((\"[^\"]+\")\)", review)

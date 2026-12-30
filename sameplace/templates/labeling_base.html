@@ -90,6 +90,10 @@
       <button type="button" class="sp-tool-btn sp-tool-btn-icon sp-settings-trigger" popovertarget="places-settings-popover" aria-label="Settings" title="Settings">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
       </button>
+
+      <button type="button" class="sp-tool-btn sp-tool-btn-icon sp-shortcuts-trigger" popovertarget="places-shortcuts-popover" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
+        <kbd class="sp-kbd">?</kbd>
+      </button>
     </div>
   </header>
 
@@ -129,6 +133,48 @@
       <span class="sp-stats-sub">{{ n_left }} {{ 'labeled' if on_review else 'left' }}</span>
     </div>
     {{ leaderboard_body(user_stats, pair_context.current_user if pair_context else '') }}
+  </div>
+</div>
+
+<div id="places-shortcuts-popover" class="sp-popover sp-shortcuts-popover" popover>
+  <div class="sp-shortcuts-inner">
+    <div class="sp-settings-head"><h2>Keyboard shortcuts</h2></div>
+
+    <section class="sp-shortcuts-group" aria-labelledby="sp-sc-mode">
+      <h3 id="sp-sc-mode" class="sp-setting-section-title">{{ 'Review' if on_review else 'Labeling' }}</h3>
+      <ul class="sp-shortcuts-list">
+        {% if on_review %}
+        <li><span>Previous pair</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">&larr;</kbd><kbd class="sp-kbd">&uarr;</kbd></span></li>
+        <li><span>Next pair</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">&rarr;</kbd><kbd class="sp-kbd">&darr;</kbd></span></li>
+        <li><span>Relabel pair</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">R</kbd></span></li>
+        {% else %}
+        <li><span>{{ places_label_display.match }}</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">&rarr;</kbd></span></li>
+        <li><span>{{ places_label_display.no_match }}</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">&larr;</kbd></span></li>
+        <li><span>{{ places_label_display.renamed_rebranded }}</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">R</kbd></span></li>
+        <li><span>{{ places_label_display.moved }}</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">M</kbd></span></li>
+        <li><span>{{ places_label_display.unsure }}</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">U</kbd></span></li>
+        <li><span>Select secondary</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">&darr;</kbd><kbd class="sp-kbd">&uarr;</kbd><kbd class="sp-kbd">Enter</kbd></span></li>
+        <li><span>Clear selection</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">Esc</kbd></span></li>
+        <li><span>Previous pair</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">&#9003;</kbd></span></li>
+        <li><span>Focus note</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">N</kbd></span></li>
+        {% endif %}
+      </ul>
+    </section>
+
+    <section class="sp-shortcuts-group" aria-labelledby="sp-sc-workspace">
+      <h3 id="sp-sc-workspace" class="sp-setting-section-title">Map &amp; workspace</h3>
+      <ul class="sp-shortcuts-list">
+        <li><span>Toggle Map / Satellite</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">S</kbd></span></li>
+        <li><span>Recenter map</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">C</kbd></span></li>
+        <li><span>Open Labeling Guide</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">G</kbd></span></li>
+        <li><span>Toggle shortcuts</span><span class="sp-shortcut-keys"><kbd class="sp-kbd">?</kbd></span></li>
+      </ul>
+    </section>
+
+    <section id="sp-shortcuts-lookup-group" class="sp-shortcuts-group" aria-labelledby="sp-sc-lookup" hidden>
+      <h3 id="sp-sc-lookup" class="sp-setting-section-title">Lookup buttons</h3>
+      <ul id="sp-shortcuts-lookup-list" class="sp-shortcuts-list"></ul>
+    </section>
   </div>
 </div>
 

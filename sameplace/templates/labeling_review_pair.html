@@ -126,6 +126,11 @@
         const ae = document.activeElement;
         const tag = ae?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae?.isContentEditable) return;
+        if (event.key === '?') {
+            event.preventDefault();
+            if (!event.repeat) window.SameplaceUI?.toggleShortcuts();
+            return;
+        }
         if (window.SameplaceUI?.hasOpenPopover()) return;
 
         const handled = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'r', 'R', 'g', 'G', 's', 'S', 'c', 'C']);

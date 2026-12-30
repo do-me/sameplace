@@ -250,6 +250,8 @@
   }
 
   /* ---------- Popover & Switch Fallbacks ---------- */
+  const popoverToggleHandlers = new Map();
+
   function getOpenPopover() {
     const sel = Object.hasOwn(HTMLElement.prototype, 'popover') ? ':popover-open' : '.\\:popover-open';
     return document.querySelector(`[popover].sp-popover${sel}`);
@@ -294,13 +296,16 @@
       popover.dispatchEvent(Object.assign(new Event('toggle'), { newState: open ? 'open' : 'closed' }));
     };
 
+    const toggleFallback = (trigger, target) => {
+      const willOpen = !target.classList.contains(':popover-open');
+      pairs.forEach((p) => p.target !== target && setOpen(p.target, false));
+      setOpen(target, willOpen);
+      if (willOpen) positionPopoverFallback(trigger, target);
+    };
+
     pairs.forEach(({ trigger, target }) => {
-      trigger.addEventListener('click', () => {
-        const willOpen = !target.classList.contains(':popover-open');
-        pairs.forEach((p) => p.target !== target && setOpen(p.target, false));
-        setOpen(target, willOpen);
-        if (willOpen) positionPopoverFallback(trigger, target);
-      });
+      popoverToggleHandlers.set(target.id, () => toggleFallback(trigger, target));
+      trigger.addEventListener('click', () => toggleFallback(trigger, target));
     });
 
     document.addEventListener('click', (e) => {
@@ -936,11 +941,37 @@
       });
     }
 
+    function renderShortcutsPopover(list) {
+      const groupEl = $('sp-shortcuts-lookup-group');
+      const shortcutsListEl = $('sp-shortcuts-lookup-list');
+      if (!groupEl || !shortcutsListEl) return;
+      const bound = list.filter((a) => a.keyA || a.keyB);
+      groupEl.hidden = bound.length === 0;
+      shortcutsListEl.replaceChildren(
+        ...bound.map((a) => {
+          const keys = [];
+          if (a.keyA) {
+            const k = a.keyA.toUpperCase();
+            keys.push(el('kbd', { class: 'sp-kbd sp-lookup-kbd sp-lookup-kbd-a', title: `Record A: ${k}`, 'aria-label': `Record A: ${k}` }, k));
+          }
+          if (a.keyB) {
+            const k = a.keyB.toUpperCase();
+            keys.push(el('kbd', { class: 'sp-kbd sp-lookup-kbd sp-lookup-kbd-b', title: `Record B: ${k}`, 'aria-label': `Record B: ${k}` }, k));
+          }
+          return el('li', null,
+            el('span', { class: 'sp-shortcut-label', title: a.label }, a.label),
+            el('span', { class: 'sp-shortcut-keys' }, keys)
+          );
+        })
+      );
+    }
+
     const serializeActionsParam = (list) => (isDefaultActionList(list) ? null : JSON.stringify(list.map(serializeAction)));
     const persistAndRender = () => {
       SameplaceState.setParams({ actions: serializeActionsParam(actions) });
       renderSettingsList();
       renderRecordActions();
+      renderShortcutsPopover(actions);
     };
 
     function restoreListFocus({ actionIdx = null, place = null, subIdx = 0, preferredRole = 'del' }) {
@@ -1266,6 +1297,7 @@
 
     renderSettingsList();
     renderRecordActions();
+    renderShortcutsPopover(actions);
     if (listEl && SameplaceState.getParam('actions') !== null) {
       SameplaceState.setParams({ actions: serializeActionsParam(actions) });
     }
@@ -1543,6 +1575,15 @@
 
   window.SameplaceUI = {
     hasOpenPopover: () => Boolean(getOpenPopover()),
+    toggleShortcuts() {
+      const pop = document.getElementById('places-shortcuts-popover');
+      if (!pop) return;
+      if (Object.hasOwn(HTMLElement.prototype, 'popover') && typeof pop.togglePopover === 'function') {
+        pop.togglePopover();
+      } else {
+        popoverToggleHandlers.get(pop.id)?.();
+      }
+    },
     openGuide: () => window.open(document.querySelector('[data-guide-link]')?.href || DEFAULT_GUIDE_URL, '_blank', 'noopener,noreferrer'),
     toggleSatellite: () => window.SameplaceMap?.toggleSatellite(),
     recenterMap: (animate = true) => window.SameplaceMap?.recenter(animate),

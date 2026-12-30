@@ -220,6 +220,7 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
 .sp-ext-icon { flex: none; opacity: 0.72; }
 .sp-stats-trigger { anchor-name: --sp-stats-trigger; font-variant-numeric: tabular-nums; }
 .sp-settings-trigger { anchor-name: --sp-settings-trigger; }
+.sp-shortcuts-trigger { anchor-name: --sp-shortcuts-trigger; padding-inline: 0.24rem; }
 
 /* ==========================================================================
    Workspace Split Grid, Map Pane, Pinned Leaderboard, Splitter & Float Window
@@ -1099,6 +1100,7 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
   }
   [popover].sp-stats-popover { position-anchor: --sp-stats-trigger; }
   [popover].sp-settings-popover { position-anchor: --sp-settings-trigger; }
+  [popover].sp-shortcuts-popover { position-anchor: --sp-shortcuts-trigger; }
 }
 
 @supports not (position-area: block-end) {
@@ -1428,6 +1430,16 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
 }
 .sp-switch-input.is-switch-fallback:checked { background: var(--omf-blue); border-color: var(--omf-blue); }
 .sp-switch-input.is-switch-fallback:checked::after { transform: translateX(1rem); }
+
+/* Shortcuts popover */
+[popover].sp-shortcuts-popover { inline-size: min(21rem, 92dvw); max-block-size: min(84dvh, 38rem); overflow-y: auto; overscroll-behavior: contain; }
+.sp-shortcuts-inner { padding: 0.78rem 0.9rem 0.85rem; display: flex; flex-direction: column; gap: 0.62rem; }
+.sp-shortcuts-group { display: flex; flex-direction: column; gap: 0.34rem; }
+.sp-shortcuts-group + .sp-shortcuts-group { padding-block-start: 0.56rem; border-block-start: 1px solid var(--sp-border); }
+.sp-shortcuts-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.28rem; }
+.sp-shortcuts-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 0.77rem; color: var(--sp-ink-secondary); }
+.sp-shortcut-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-shortcut-keys { display: inline-flex; align-items: center; gap: 0.22rem; flex: none; }
 
 /* Stats popover & leaderboard table */
 .sp-stats-inner { padding: 0.8rem 0.9rem; display: flex; flex-direction: column; gap: 0.6rem; }
