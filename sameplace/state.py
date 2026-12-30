@@ -19,6 +19,8 @@ PairKey = tuple
 
 BUILDINGS_LABELS = ["yes", "no", "unsure"]
 PLACES_LABELS = ["match", "no_match", "unsure", "moved", "renamed_rebranded"]
+# Legacy PR #8 CSV labels migrated on load to current PLACES_LABELS
+LEGACY_PLACES_LABELS = {"uncertain": "unsure", "renamed": "renamed_rebranded"}
 # Places labels that count as one "unsure" vote when resolving consensus
 UNSURE_GROUP = ["unsure", "moved", "renamed_rebranded"]
 
@@ -53,6 +55,9 @@ class State:
         )
         self.results = self._load_results()
         self.kappa = None
+        self._results_version = 0
+        self._user_kappa_cache: Dict[str, float] = {}
+        self._user_kappa_version: tuple[int, int] = (-1, -1)
 
         # Add pointers to improve readability (building datasets only)
         self.data_a = getattr(self.data, "dataset_a", None)
@@ -188,6 +193,7 @@ class State:
             if not (self._result_key(r) == tuple(key) and r["username"] == username)
         ]
         self.results.append({c: result[c] for c in self.result_cols})
+        self._results_version += 1
         self.store_results()
 
         if len(self.results) % 10 == 0:
@@ -204,6 +210,7 @@ class State:
         results = df[["neighborhood", "id_existing", "id_new", "match", "username"]]
         results["time"] = datetime.now().isoformat(timespec="milliseconds")
         self.results.extend(results.to_dict(orient="records"))
+        self._results_version += 1
         self.store_results()
 
     def valid_pair(self, key: PairKey) -> bool:
@@ -283,9 +290,17 @@ class State:
         )
         if needs_refresh:
             self.kappa = self._inter_annotator_agreement(top_users)
+            self._sync_user_kappa_cache()
+            self._user_kappa_cache.update(self.kappa)
 
         user_counts["kappa"] = self.kappa
         return user_counts.reset_index().to_dict(orient="records")
+
+    def _sync_user_kappa_cache(self) -> None:
+        version = (self._results_version, len(self.results))
+        if self._user_kappa_version != version:
+            self._user_kappa_cache.clear()
+            self._user_kappa_version = version
 
     def get_user_stats(
         self,
@@ -304,8 +319,12 @@ class State:
                 }
         unique = self._unique_results(include_unsure=True)
         count = int((unique["username"] == username).sum()) if not unique.empty else 0
-        kappa = self._inter_annotator_agreement({username}).get(username, float("nan")) if count > 0 else float("nan")
-        return {"username": username, "count": count, "kappa": kappa}
+        if count == 0:
+            return {"username": username, "count": 0, "kappa": float("nan")}
+        self._sync_user_kappa_cache()
+        if username not in self._user_kappa_cache:
+            self._user_kappa_cache[username] = self._inter_annotator_agreement({username}).get(username, float("nan"))
+        return {"username": username, "count": count, "kappa": self._user_kappa_cache[username]}
 
     def get_user_vote(self, key: PairKey, username: Optional[str]) -> Optional[tuple[str, str]]:
         """Return (label_code, note_text) for the user's latest vote on key, or None."""
@@ -325,6 +344,13 @@ class State:
     def get_labeled_pair_count(self) -> int:
         """Return the number of distinct pairs with at least one recorded vote."""
         return len(self._labeled_pairs())
+
+    def get_review_index(self, key: PairKey) -> Optional[int]:
+        """Return the 0-based position of key in the review queue, or None if unlabeled."""
+        try:
+            return self._labeled_pairs().to_list().index(tuple(key))
+        except ValueError:
+            return None
 
     def store_results(self) -> None:
         """
@@ -392,12 +418,24 @@ class State:
             )
 
         # Read keys as strings and never interpret ids such as "NA" or "123" as missing / numeric
-        return pd.read_csv(
+        df = pd.read_csv(
             self.results_path,
             dtype={c: str for c in self.key_cols},
             keep_default_na=False,
             na_values={c: [""] for c in header if c not in self.key_cols},
         )
+        df[self.label_col] = df[self.label_col].replace(LEGACY_PLACES_LABELS)
+        invalid = sorted({
+            "" if pd.isna(v) else str(v)
+            for v in df[self.label_col]
+            if pd.isna(v) or v not in PLACES_LABELS
+        })
+        if invalid:
+            raise ValueError(
+                f"{self.results_path} contains unrecognized Places labels {invalid}. "
+                f"Expected only: {PLACES_LABELS}."
+            )
+        return df
 
     def _result_key(self, result: Dict[str, any]) -> PairKey:
         return tuple(result[c] for c in self.key_cols)

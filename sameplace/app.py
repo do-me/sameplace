@@ -116,7 +116,16 @@ def add_server_timing(resp):
 @bp.app_errorhandler(MissingDataset)
 def handle_missing_dataset(error):
     current_app.logger.info("No dataset selected. Redirecting to landing page.")
-    if getattr(g, "ft", None) == "places":
+    dataset = session.get("dataset")
+    is_places_dataset = (
+        dataset in current_app.state_handler.datasets
+        and current_app.state_handler.get(dataset).data.feature_type == "places"
+    )
+    if (
+        getattr(g, "ft", None) == "places"
+        or current_app.config.get("DEFAULT_FEATURE_TYPE") == "places"
+        or is_places_dataset
+    ):
         return redirect(url_for("labeling.home_pair", ft="places", **places_ui.ui_state_params(request.args)))
     return redirect("/")
 
@@ -150,11 +159,20 @@ def add_ft(endpoint, values):
 
 @bp.app_context_processor
 def inject_helpers():
-    # Helper func and shared label display names for templates
+    # Helper func and shared UI flags/constants for templates
     def feature_url(endpoint, **kwargs):
         return url_for(endpoint, **kwargs)
 
-    return dict(feature_url=feature_url, places_label_display=places_ui.PLACES_LABEL_DISPLAY)
+    ft = getattr(g, "ft", None)
+    is_buildings = (ft == "buildings") or (
+        ft is None and (request.path == "/buildings" or request.path.startswith("/buildings/"))
+    )
+    return dict(
+        feature_url=feature_url,
+        is_buildings=is_buildings,
+        places_label_display=places_ui.PLACES_LABEL_DISPLAY,
+        places_guide_url=places_ui.PLACES_GUIDE_URL,
+    )
 
 
 @bp.get("/")
@@ -268,7 +286,10 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
         # Show the pair under its own URL, so going back in the browser history returns to this pair
         return redirect(url_for("labeling.label_pair", **_pair_path(S, key), **places_ui.ui_state_params(request.args)), code=302)
 
-    subsequent_key = S.get_next_pair(mode, username, i=idx+1)
+    if mode == "review" and path[0] is not None:
+        idx = S.get_review_index(key)
+
+    n_left = S.get_n_left(mode, username)
     user_stats = S.get_top_labelers()
 
     if g.ft == "buildings":
@@ -277,13 +298,14 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
         fp = current_app.maps_dir / _map_file_name(g.ft, dataset, key)
         map.create_buildings_pair_html(S, key, fp)
         map_file = fp.name
+        subsequent_key = S.get_next_pair(mode, username, i=idx + 1) if idx is not None else None
         if subsequent_key is not None:
             current_app.logger.debug(f"Pre-generating HTML map for candidate pair {subsequent_key}")
             next_fp = current_app.maps_dir / _map_file_name(g.ft, dataset, subsequent_key)
             executor.submit(map.create_buildings_pair_html, S, subsequent_key, next_fp)
     else:
         attr = S.get_candidate_attr(key)
-        pair_context = places_ui.build_pair_context(S, key, attr, username, mode, dataset, user_stats)
+        pair_context = places_ui.build_pair_context(S, key, attr, username, mode, dataset, user_stats, n_left=n_left)
         map_file = None
 
     if mode == "review":
@@ -295,7 +317,11 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
         relabel_url = (
             url_for("labeling.label_pair", **_pair_path(S, key), **places_ui.ui_state_params(request.args))
             if g.ft == "places"
-            else url_for("labeling.label_pair", idx=idx)
+            else (
+                url_for("labeling.label_pair", **_pair_path(S, key))
+                if idx is None
+                else url_for("labeling.label_pair", idx=idx)
+            )
         )
         return render_template(
             "labeling_review_pair.html",
@@ -306,13 +332,13 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
             label_notes=places_ui.format_notes(notes),
             review_counts=review_counts,
             relabel_url=relabel_url,
-            has_prev=idx > 0,
-            has_next=subsequent_key is not None,
+            has_prev=idx is not None and idx > 0,
+            has_next=idx is not None and (idx + 1) < n_left,
             attr=attr,
             pair_context=pair_context,
             map_file=map_file,
             user_stats=user_stats,
-            n_left=S.get_n_left(mode, username),
+            n_left=n_left,
         ), 200
 
     return render_template(
@@ -322,7 +348,7 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
         pair_context=pair_context,
         map_file=map_file,
         user_stats=user_stats,
-        n_left=S.get_n_left(mode, username),
+        n_left=n_left,
     ), 200
 
 
@@ -461,10 +487,11 @@ def _get_state() -> State:
     dataset = session.get("dataset")
     if not dataset or dataset not in current_app.state_handler.datasets:
         raise MissingDataset("No dataset selected in the session.")
-    if getattr(g, "ft", None) == "places" and session.get("username") in (None, "", "unknown"):
+    state = current_app.state_handler.get(dataset)
+    if (getattr(g, "ft", None) == "places" or state.data.feature_type == "places") and session.get("username") in (None, "", "unknown"):
         raise MissingDataset("No annotator selected in the session.")
 
-    return current_app.state_handler.get(dataset)
+    return state
 
 
 def _update_added_matches(candidate_pairs: DataFrame, added: List[Dict]) -> DataFrame:

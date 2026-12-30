@@ -6,52 +6,13 @@
     <title>{% block title %}Labeling Tool{% endblock %}</title>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}" />
 
-    {% if g.ft == 'buildings' %}
+    {% if is_buildings %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/common.css') }}" />
     {% else %}
-    <script>
-      (function () {
-        var DEFAULT_MATCH_COLOR = '#16a34a';
-        var DEFAULT_MATCH_INK = '#166534';
-        function matchInk(hex) {
-          var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-          if (!m) return DEFAULT_MATCH_INK;
-          if (hex.toLowerCase() === DEFAULT_MATCH_COLOR) return DEFAULT_MATCH_INK;
-          var r = parseInt(m[1], 16), g = parseInt(m[2], 16), b = parseInt(m[3], 16);
-          function lin(c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
-          function lum(t) { return 0.2126 * lin(r * t) + 0.7152 * lin(g * t) + 0.0722 * lin(b * t); }
-          var maxL = (0.9301 + 0.05) / 4.8 - 0.05;
-          var lo = 0, hi = 1;
-          if (lum(1) > maxL) {
-            for (var i = 0; i < 16; i++) {
-              var mid = (lo + hi) / 2;
-              if (lum(mid) > maxL) hi = mid; else lo = mid;
-            }
-          } else { lo = 1; }
-          function h(c) { return Math.max(0, Math.min(255, Math.floor(c * lo))).toString(16).padStart(2, '0'); }
-          return '#' + h(r) + h(g) + h(b);
-        }
-        window.__sameplaceMatchInk = matchInk;
-        try {
-          var root = document.documentElement;
-          var params = new URLSearchParams(window.location.search);
-          if (params.get('hl') === '0') root.dataset.highlightMatches = 'off';
-          var mc = (params.get('hl_color') || '').trim().toLowerCase();
-          if (/^[0-9a-f]{6}$/.test(mc) && ('#' + mc) !== DEFAULT_MATCH_COLOR) {
-            var hex = '#' + mc;
-            root.style.setProperty('--sp-same-color', hex);
-            root.style.setProperty('--sp-same-ink', matchInk(hex));
-          }
-          if (params.get('pin') === '1') {
-            root.dataset.pinLeaderboard = 'on';
-          }
-        } catch (e) {}
-      })();
-    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css" />
+    {% block map_assets %}{% endblock %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/places.css') }}" />
     {% endif %}
 
@@ -70,9 +31,9 @@
 
     {% block body %}{% endblock %}
 
-    {% if g.ft != 'buildings' %}
-    <script src="{{ url_for('static', filename='js/places_ui.js') }}"></script>
-    <script type="module" src="{{ url_for('static', filename='js/places_map.js') }}"></script>
+    {% if not is_buildings %}
+    <script type="module" src="{{ url_for('static', filename='js/places_ui.js') }}"></script>
+    {% block map_scripts %}{% endblock %}
     {% endif %}
     {% block scripts %}{% endblock %}
 </body>

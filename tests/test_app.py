@@ -185,13 +185,33 @@ def test_buildings_pair_url_unchanged(tmp_path):
     assert "Match (1:0)" in rev_html and "attr_table" not in rev_html and "Search Google Maps" not in rev_html
 
 
-def test_haversine_distance_and_formatting():
+def test_download_results_rejects_unknown_username_on_places_dataset(app):
+    fresh_client = app.test_client()
+    with fresh_client.session_transaction() as sess:
+        sess["dataset"] = "pairs"
+        sess["username"] = "unknown"
+
+    resp = fresh_client.get("/download-results?view=vertical")
+    assert resp.status_code == 302
+    assert resp.headers["Location"] == "/places/?view=vertical"
+
+
+def test_haversine_distance_and_formatting(app):
     from shapely.geometry import Point
+    from sameplace import places_ui
     from sameplace.spatial import format_distance, haversine_distance_m
 
     same = haversine_distance_m(Point(13.40, 52.52), Point(13.40, 52.52))
     assert same == 0.0
-    assert format_distance(same) == "Same spot"
+    assert format_distance(0.0) == "Same spot"
+    assert format_distance(0.4) == "Same spot"
+    assert format_distance(0.6) == "1 m"
+    assert format_distance(1.0) == "1 m"
+    assert format_distance(999.4) == "999 m"
+    assert format_distance(999.6) == "1.0 km"
+    assert format_distance(9999.6) == "10 km"
+    assert format_distance(float("nan")) == "—"
+    assert format_distance(-5.0) == "—"
 
     short = haversine_distance_m(Point(-82.09011, 35.04255), Point(-82.09005, 35.04243))
     assert 10 < short < 20
@@ -200,6 +220,12 @@ def test_haversine_distance_and_formatting():
     far = haversine_distance_m(Point(13.40, 52.52), Point(13.42, 52.52))
     assert 1300 < far < 1400
     assert format_distance(far) == "1.4 km"
+
+    # Never emit "Same spot apart" in build_pair_context
+    S = app.state_handler.get("pairs")
+    k0 = DEFAULT_KEYS[0]
+    ctx = places_ui.build_pair_context(S, k0, S.get_candidate_attr(k0), "alice", "remaining", "pairs", n_left=3)
+    assert "Same spot apart" not in ctx["distance_text"]
 
 
 def test_compare_place_attrs_normalizes_phones_and_urls():
@@ -239,10 +265,28 @@ def test_compare_place_attrs_normalizes_phones_and_urls():
     assert compare_place_attrs({**a, "email": "a@example.com"}, {**b, "email": "b@example.com"})["email"] == "diff"
     assert compare_place_attrs({**a, "email": "—"}, {**b, "email": "—"})["email"] == "both_missing"
 
-    # Non-http(s) URLs are rejected
-    assert parse_urls("javascript:alert(1), https://example.com/a") == [
+    # Non-http(s), malformed IPv6, and empty-host URLs are safely rejected without crashing
+    assert parse_urls("javascript:alert(1), http://[::1, https://, https://example.com/a") == [
         {"href": "https://example.com/a", "label": "example.com/a", "raw": "https://example.com/a"}
     ]
+    # Single URL containing commas (e.g. Google Maps viewport) stays intact; comma-joined http(s) lists split
+    gmaps = "https://www.google.com/maps/@35.0,-82.0,17z"
+    assert parse_urls(gmaps) == [{"href": gmaps, "label": "google.com/maps/@35.0,-82.0,17z", "raw": gmaps}]
+    assert [u["label"] for u in parse_urls("https://a.com/x,https://b.com/y")] == ["a.com/x", "b.com/y"]
+
+    # Uppercase WWW., query-string distinction, and tracking-param stripping
+    assert compare_place_attrs(
+        {**a, "socials": "https://WWW.Instagram.com/foo"},
+        {**b, "socials": "https://instagram.com/foo"},
+    )["socials"] == "same"
+    assert compare_place_attrs(
+        {**a, "socials": "https://facebook.com/profile.php?id=111"},
+        {**b, "socials": "https://facebook.com/profile.php?id=222"},
+    )["socials"] == "diff"
+    assert compare_place_attrs(
+        {**a, "website": "https://WWW.Example.com/a?x=1&utm_source=fb&fbclid=123"},
+        {**b, "website": "http://example.com/a/?x=1&gclid=456"},
+    )["website"] == "same"
 
 
 def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
@@ -306,6 +350,11 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'id="sp-custom-style-url"',
         'id="sp-setting-pin-leaderboard"',
         'maplibre-gl@6.23.1/dist/maplibre-gl.css',
+        'integrity="sha384-',
+        'crossorigin="anonymous"',
+        '<script type="importmap">',
+        'maplibre-gl-worker.mjs',
+        '<script type="module" src="/static/js/places_ui.js">',
         '<script type="module" src="/static/js/places_map.js">',
         'data-label="renamed_rebranded"',
         'data-label="moved"',
@@ -701,10 +750,21 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     assert bad_resp.status_code == 302
     assert urlsplit(bad_resp.headers["Location"]).query == ""
 
-    for bad_style in ("https://", "bad style", "data:text/html,hi", "http://[::1"):
+    for bad_style in ("https://", "bad style", "data:text/html,hi", "http://[::1", "http://evil.example.com/style.json"):
         r = client.get(f"/places/label?{urlencode({'style': bad_style})}")
         assert r.status_code == 302
         assert urlsplit(r.headers["Location"]).query == ""
+
+    # Remote http:// in styles/actions is stripped, while local dev http:// hosts are permitted
+    bad_http_actions = json.dumps([{"label": "Bad", "icon": "link", "url": "http://evil.example.com/?q={name}"}])
+    bad_http_styles = json.dumps([{"id": "custom-1", "name": "Bad", "kind": "street", "url": "http://evil.example.com/style.json"}])
+    r_bad = client.get(f"/places/label?{urlencode({'actions': bad_http_actions, 'styles': bad_http_styles})}")
+    assert r_bad.status_code == 302 and urlsplit(r_bad.headers["Location"]).query == ""
+
+    for local_url in ("http://localhost:8080/style.json", "http://127.0.0.1:8080/style.json", "http://[::1]:8080/style.json"):
+        r_ok = client.get(f"/places/label?{urlencode({'style': local_url})}")
+        assert r_ok.status_code == 302
+        assert parse_qs(urlsplit(r_ok.headers["Location"]).query) == {"style": [local_url]}
 
     unicode_rect = client.get(f"/places/label?{urlencode({'float': '1', 'rect': '١٢,٣٤,٥٦,٧٨'})}")
     assert unicode_rect.status_code == 302
@@ -726,17 +786,25 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     assert post.status_code == 303
     assert parse_qs(urlsplit(post.headers["Location"]).query) == expected_float
 
-    # Chooser and completion/status pages preserve URL state on Places links
+    # Chooser and completion/status pages preserve URL state on Places links and do NOT load MapLibre
     index_html = fresh_client.get("/").get_data(as_text=True)
     assert 'href="/places/"' in index_html and "data-preserve-state" in index_html
+    assert "maplibre-gl" not in index_html and "places_map.js" not in index_html
     error_html = client.get("/places/label/meta:missing/osm:missing").get_data(as_text=True)
-    assert "data-preserve-state" in error_html
+    assert "data-preserve-state" in error_html and "maplibre-gl" not in error_html
     info_html = client.get("/places/batch").get_data(as_text=True)
-    assert "data-preserve-state" in info_html
+    assert "data-preserve-state" in info_html and "maplibre-gl" not in info_html
     for k in DEFAULT_KEYS:
         client.post("/places/store-label", data={**key_form(k), "label": MATCH})
     success_html = client.get("/places/label").get_data(as_text=True)
-    assert "All Places Labeled" in success_html and "data-preserve-state" in success_html
+    assert "All Places Labeled" in success_html and "data-preserve-state" in success_html and "maplibre-gl" not in success_html
+
+    # /buildings/* 404 renders Buildings' common.css cleanly without Places or MapLibre assets
+    b404 = fresh_client.get("/buildings/nonexistent")
+    assert b404.status_code == 404
+    b404_html = b404.get_data(as_text=True)
+    assert "css/common.css" in b404_html
+    assert "places.css" not in b404_html and "maplibre-gl" not in b404_html and "places_ui.js" not in b404_html
 
 
 def test_places_ui_uses_zero_browser_storage(pairs_path, monkeypatch):
@@ -797,7 +865,10 @@ def test_places_review_and_tutorial_render_cleanly(app, client):
     assert "/places/batch" not in tutorial
 
     key = DEFAULT_KEYS[0]
+    key2 = DEFAULT_KEYS[1]
+    unlabeled_key = DEFAULT_KEYS[2]
     client.post("/places/store-label", data={**key_form(key), "label": "moved", "notes": "confirmed relocation"})
+    client.post("/places/store-label", data={**key_form(key2), "label": MATCH})
     review = client.get(
         f"{pair_url(app, key, 'labeling.review_pair')}?view=vertical&style=osm-vector&split=60"
     ).get_data(as_text=True)
@@ -812,10 +883,25 @@ def test_places_review_and_tutorial_render_cleanly(app, client):
     assert 'Relabel pair' in review
     assert 'data-layout-mode="horizontal"' in review
     assert 'data-layout-mode="vertical"' in review
+    assert "/places/review/-1" not in review
     match = re.search(r"function relabel\(\)\s*\{\s*window\.location\.href\s*=\s*withUiState\((\"[^\"]+\")\)", review)
     assert match is not None
     relabel_href = json.loads(match.group(1))
     parsed = urlsplit(relabel_href)
     assert parsed.path == pair_url(app, key)
     assert parse_qs(parsed.query) == {"view": ["vertical"], "style": ["osm-vector"], "split": ["60"]}
+
+    # Direct review URL for 2nd labeled pair resolves real review index & Prev/Next flags
+    review2 = client.get(pair_url(app, key2, "labeling.review_pair")).get_data(as_text=True)
+    assert "2 / 2" in review2
+    assert "const HAS_PREV = true;" in review2
+    assert "const HAS_NEXT = false;" in review2
+    assert "/places/review/-1" not in review2
+
+    # Direct review URL for an unlabeled pair shows truthful status & disables Prev/Next
+    review_unlabeled = client.get(pair_url(app, unlabeled_key, "labeling.review_pair")).get_data(as_text=True)
+    assert "Not yet labeled" in review_unlabeled
+    assert "const HAS_PREV = false;" in review_unlabeled
+    assert "const HAS_NEXT = false;" in review_unlabeled
+    assert "/places/review/-1" not in review_unlabeled
 

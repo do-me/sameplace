@@ -138,3 +138,68 @@ def test_buildings_labels_and_aggregation_unchanged(tmp_path):
     assert list(df.columns) == ["count_match", "count_no_match", "count_unsure", "match", "notes"]
     assert df.loc[b1, "match"] == "yes"
     assert pd.isna(df.loc[b2, "match"])  # unsure votes do not count towards consensus
+
+
+def test_places_legacy_csv_labels_migrated_and_invalid_rejected(pairs_path, tmp_path):
+    # Legacy PR #8 labels ('renamed', 'uncertain') migrate cleanly on load instead of silently dropping votes
+    legacy_csv = tmp_path / "legacy-labels.csv"
+    pd.DataFrame([
+        {**dict(zip(PAIR_KEY, K1)), "label": "match", "notes": "", "username": "alice", "time": "2026-01-01T00:00:00"},
+        {**dict(zip(PAIR_KEY, K1)), "label": "renamed", "notes": "new sign", "username": "bob", "time": "2026-01-01T00:01:00"},
+        {**dict(zip(PAIR_KEY, K2)), "label": "uncertain", "notes": "", "username": "alice", "time": "2026-01-01T00:02:00"},
+    ]).to_csv(legacy_csv, index=False)
+
+    state = State(str(pairs_path), str(legacy_csv), annotation_redundancy=1, consensus_margin=1, logger=lambda _: None)
+
+    # K1 has alice: match + bob: renamed_rebranded -> ambiguous, MUST NOT become consensus 'match'
+    label_k1, counts_k1, _ = state.get_labeling_details(K1)
+    assert label_k1 is None
+    assert counts_k1 == {"match": 1, "renamed_rebranded": 1}
+    assert K1 in list(state._ambiguously_labeled_pairs())
+
+    # K2 legacy 'uncertain' exports as count_unsure = 1
+    export_path = tmp_path / "exported.csv"
+    state.store_aggregated_results(export_path)
+    exported = pd.read_csv(export_path, dtype={c: str for c in PAIR_KEY}, keep_default_na=False).set_index(list(PAIR_KEY))
+    assert int(exported.loc[K2, "count_unsure"]) == 1
+    assert exported.loc[K1, "label"] == ""
+
+    # Unrecognized or blank label values in CSV fail loudly
+    for bad_label in ("yes", "bogus", ""):
+        bad_csv = tmp_path / f"bad-{bad_label or 'blank'}.csv"
+        pd.DataFrame([
+            {**dict(zip(PAIR_KEY, K1)), "label": bad_label, "notes": "", "username": "alice", "time": "2026-01-01T00:00:00"},
+        ]).to_csv(bad_csv, index=False)
+        with pytest.raises(ValueError, match="unrecognized Places labels"):
+            State(str(pairs_path), str(bad_csv), annotation_redundancy=0, consensus_margin=1, logger=lambda _: None)
+
+
+def test_places_user_kappa_cache_invalidates_on_relabel(make_state, monkeypatch):
+    state = make_state()
+    for user in ("u1", "u2", "u3", "u4", "u5"):
+        state.add_result(K1, "match", user, None)
+        state.add_result(K2, "no_match", user, None)
+        state.add_result(K3, "match", user, None)
+    state.add_result(K1, "match", "frank", None)
+    state.add_result(K2, "no_match", "frank", None)
+
+    top = state.get_top_labelers()
+    calls = 0
+    orig = state._inter_annotator_agreement
+
+    def counted(users):
+        nonlocal calls
+        calls += 1
+        return orig(users)
+
+    monkeypatch.setattr(state, "_inter_annotator_agreement", counted)
+    first = state.get_user_stats("frank", top)
+    second = state.get_user_stats("frank", top)
+    assert first["kappa"] == 1.0 and second["kappa"] == 1.0
+    assert calls == 1  # cached on second read
+
+    # Relabeling keeps len(self.results) unchanged, yet still invalidates cached kappa
+    state.add_result(K2, "match", "frank", None)
+    after_relabel = state.get_user_stats("frank", top)
+    assert calls == 2
+    assert after_relabel["kappa"] < 1.0

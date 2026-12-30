@@ -157,11 +157,14 @@ def haversine_distance_m(p1: Point, p2: Point) -> float:
 
 def format_distance(meters: float) -> str:
     """Format a distance in meters into a concise human-readable label."""
-    if meters < 1:
+    if not math.isfinite(meters) or meters < 0:
+        return "—"
+    rounded = round(meters)
+    if rounded < 1:
         return "Same spot"
-    if meters < 1000:
-        return f"{round(meters)} m"
-    if meters < 10_000:
+    if rounded < 1000:
+        return f"{rounded} m"
+    if round(meters / 100) < 100:
         return f"{meters / 1000:.1f} km"
     return f"{round(meters / 1000)} km"
 

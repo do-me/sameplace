@@ -1,26 +1,18 @@
 /* ==========================================================================
    sameplace — MapLibre GL JS v6 (ESM) Vector Map Controller for Places
    - Default: Official OSM Shortbread Vector Tiles (with OpenFreeMap fallback)
-   - Unlimited zoom (0..24), top-right layer switcher, bottom-left Map/Satellite
+   - Unlimited zoom (0..24), Recenter (C), bottom-left Map/Satellite (S)
    - URL-persisted custom map styles managed in Settings -> Map & display
    ========================================================================== */
 
-const MAPLIBRE_ESM_URL = 'https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs';
+import { MAX_PARAM_LEN, STYLE_ID_RE, el, isSafeCustomUrl } from './places_core.js';
+
 const DEFAULT_THEMATIC_ID = 'osm-vector';
 const DEFAULT_SATELLITE_ID = 'esri-hybrid';
 const MAX_CUSTOM_STYLES = 10;
-const MAX_STYLES_PARAM_LEN = 4096;
-const STYLE_ID_RE = /^[a-z0-9-]{1,64}$/;
 const ESRI_BASE = 'https://server.arcgisonline.com/ArcGIS/rest/services';
 const ESRI_ATTR = '&copy; Esri, Maxar, Earthstar Geographics';
 const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-
-function dom(tag, props, ...kids) {
-  const n = document.createElement(tag);
-  if (props) Object.entries(props).forEach(([k, v]) => (k === 'class' ? (n.className = v) : k === 'dataset' ? Object.assign(n.dataset, v) : k.startsWith('on') ? n.addEventListener(k.slice(2), v) : k === 'selected' ? (n.selected = Boolean(v)) : n.setAttribute(k, String(v))));
-  kids.flat().forEach((c) => c != null && n.append(c));
-  return n;
-}
 
 function rasterStyle(specs) {
   const sources = {};
@@ -44,6 +36,26 @@ const ESRI_HYBRID_STYLE = rasterStyle([
   ['esri_labels', `${ESRI_BASE}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, 18],
 ]);
 const OSM_RASTER_STYLE = rasterStyle([['osm_raster', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', 19, OSM_ATTR]]);
+const ARCGIS_3D_TERRAIN_STYLE = {
+  version: 8,
+  sources: {
+    arcgisonline: {
+      type: 'raster',
+      tiles: [ESRI_SAT_TILE],
+      tileSize: 256,
+      maxzoom: 18,
+      attribution: 'ESRI &copy; <a href="https://www.esri.com">ESRI</a>',
+    },
+    terrainSource: { type: 'raster-dem', url: 'https://tiles.mapterhorn.com/tilejson.json' },
+    hillshadeSource: { type: 'raster-dem', url: 'https://tiles.mapterhorn.com/tilejson.json' },
+  },
+  layers: [
+    { id: 'arcgisonline', type: 'raster', source: 'arcgisonline' },
+    { id: 'hills', type: 'hillshade', source: 'hillshadeSource', paint: { 'hillshade-shadow-color': '#473B24' } },
+  ],
+  terrain: { source: 'terrainSource', exaggeration: 1 },
+  sky: {},
+};
 
 const BASEMAPS = [
   { id: 'osm-vector', name: 'OSM Vector', kind: 'street', style: 'https://vector.openstreetmap.org/styles/shortbread/colorful.json' },
@@ -55,7 +67,7 @@ const BASEMAPS = [
   { id: 'esri-satellite', name: 'Esri Satellite', kind: 'satellite', style: ESRI_SATELLITE_STYLE },
   { id: 'esri-hybrid', name: 'Satellite + Labels', kind: 'satellite', style: ESRI_HYBRID_STYLE },
   { id: 'osm-raster', name: 'OSM Standard (Raster)', kind: 'street', style: OSM_RASTER_STYLE },
-  { id: 'arcgis-3d-terrain', name: 'Satellite + 3D Terrain', kind: 'satellite', style: 'https://gist.githubusercontent.com/do-me/c67c3e101d9ade662c4986bb03e1f309/raw/661a6000de28d034384618ddd407479f91836703/style.json' },
+  { id: 'arcgis-3d-terrain', name: 'Satellite + 3D Terrain', kind: 'satellite', style: ARCGIS_3D_TERRAIN_STYLE },
 ];
 const BUILTIN_IDS = new Set([...BASEMAPS.map((b) => b.id), 'custom-url']);
 
@@ -79,15 +91,7 @@ function getCssColor(varName, fallback) {
   }
 }
 
-function isSafeStyleUrl(raw) {
-  if (!raw || raw.length > 500 || /[\s\u0000-\u001f\u007f]/.test(raw)) return false;
-  try {
-    const parsed = new URL(raw);
-    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
-  } catch {
-    return false;
-  }
-}
+const isSafeStyleUrl = (raw) => isSafeCustomUrl(raw, 500);
 
 function getUrlParam(name) {
   return window.SameplaceState ? window.SameplaceState.getParam(name) : new URLSearchParams(window.location.search).get(name);
@@ -107,7 +111,7 @@ function makeCustomEntry(raw, usedIds) {
 
 function loadUrlCustomStyles() {
   const raw = getUrlParam('styles');
-  if (!raw || raw.length > MAX_STYLES_PARAM_LEN) return [];
+  if (!raw || raw.length > MAX_PARAM_LEN) return [];
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -167,7 +171,7 @@ const validDefaultFromUrl = (param, kind, fallback) => {
 function populateBasemapSelect(selectEl, kind, selectedId) {
   if (!selectEl) return;
   selectEl.replaceChildren(
-    ...allBasemaps().filter((b) => b.kind === kind).map((b) => dom('option', { value: b.id, selected: b.id === selectedId }, b.name))
+    ...allBasemaps().filter((b) => b.kind === kind).map((b) => el('option', { value: b.id, selected: b.id === selectedId }, b.name))
   );
 }
 
@@ -208,11 +212,11 @@ function initBasemapSettings() {
     listEl.hidden = mapState.customStyles.length === 0;
     listEl.replaceChildren(
       ...mapState.customStyles.map((item, idx) =>
-        dom('li', { class: 'sp-lookup-item' },
-          dom('div', { class: 'sp-lookup-item-info' }, dom('span', { class: 'sp-lookup-item-label', title: item.url }, item.name)),
-          dom('span', { class: 'sp-style-kind-tag' }, item.kind === 'satellite' ? 'Satellite' : 'Thematic'),
-          dom('div', { class: 'sp-lookup-item-controls' },
-            dom('button', {
+        el('li', { class: 'sp-lookup-item' },
+          el('div', { class: 'sp-lookup-item-info' }, el('span', { class: 'sp-lookup-item-label', title: item.url }, item.name)),
+          el('span', { class: 'sp-style-kind-tag' }, item.kind === 'satellite' ? 'Satellite' : 'Thematic'),
+          el('div', { class: 'sp-lookup-item-controls' },
+            el('button', {
               type: 'button', class: 'sp-mini-btn', title: `Remove ${item.name}`, 'aria-label': `Remove ${item.name}`,
               onclick: () => {
                 mapState.customStyles = mapState.customStyles.filter((s) => s.id !== item.id);
@@ -274,7 +278,7 @@ function initBasemapSettings() {
       return nameInput?.focus();
     }
     if (!isSafeStyleUrl(url)) {
-      showError('Enter a valid https:// or http:// style JSON URL.', urlInput);
+      showError('Enter a valid https:// style JSON URL (http:// allowed only for localhost).', urlInput);
       return urlInput?.focus();
     }
     const entry = makeCustomEntry({ id: nextCustomStyleId(mapState.customStyles), name, kind, url }, new Set(mapState.customStyles.map((s) => s.id)));
@@ -282,8 +286,8 @@ function initBasemapSettings() {
 
     const candidate = [...mapState.customStyles, entry];
     const serialized = serializeCustomStyles(candidate);
-    if (serialized && serialized.length > MAX_STYLES_PARAM_LEN) {
-      return showError(`Custom styles exceed URL limit (${MAX_STYLES_PARAM_LEN} characters).`, urlInput);
+    if (serialized && serialized.length > MAX_PARAM_LEN) {
+      return showError(`Custom styles exceed URL limit (${MAX_PARAM_LEN} characters).`, urlInput);
     }
 
     mapState.customStyles = candidate;
@@ -300,6 +304,18 @@ function initBasemapSettings() {
   renderCustomStylesList();
 }
 
+function renderMapFallback(container, cfg, reason) {
+  const fmt = (r) => `${Number(r.lat).toFixed(5)}, ${Number(r.lon).toFixed(5)}`;
+  container.replaceChildren(
+    el('div', { class: 'sp-map-fallback', role: 'status' },
+      el('strong', null, 'Map unavailable'),
+      el('span', null, reason),
+      el('span', { class: 'sp-map-fallback-coords' }, `A: ${fmt(cfg.a)}`),
+      el('span', { class: 'sp-map-fallback-coords' }, `B: ${fmt(cfg.b)}`)
+    )
+  );
+}
+
 async function initPlacesMap(container) {
   if (!container) return null;
   let cfg;
@@ -312,9 +328,10 @@ async function initPlacesMap(container) {
 
   let maplibregl;
   try {
-    maplibregl = await import(MAPLIBRE_ESM_URL);
+    maplibregl = await import('maplibre-gl');
   } catch (err) {
     console.warn('MapLibre GL failed to load:', err);
+    renderMapFallback(container, cfg, 'Could not load MapLibre GL JS.');
     return null;
   }
 
@@ -358,6 +375,7 @@ async function initPlacesMap(container) {
     });
   } catch (err) {
     console.warn('MapLibre GL failed to initialize:', err);
+    renderMapFallback(container, cfg, 'WebGL2 map context could not be initialized.');
     return null;
   }
 
@@ -373,7 +391,7 @@ async function initPlacesMap(container) {
 
   let fallbackApplied = false;
   map.on('error', (e) => {
-    if (!fallbackApplied && activeEntry.id === 'osm-vector' && e?.error && !map.isStyleLoaded()) {
+    if (!fallbackApplied && activeEntry.id === 'osm-vector' && !e?.sourceId && e?.error && !map.isStyleLoaded()) {
       fallbackApplied = true;
       applyStyle('openfreemap-liberty', false);
     }
@@ -565,9 +583,9 @@ async function initPlacesMap(container) {
 
 async function bootPlacesMap() {
   initBasemapSettings();
-  const el = document.getElementById('places-map');
-  if (!el) return;
-  const controller = await initPlacesMap(el);
+  const mapEl = document.getElementById('places-map');
+  if (!mapEl) return;
+  const controller = await initPlacesMap(mapEl);
   if (controller) {
     mapState.controller = controller;
     window.SameplaceMap = controller;

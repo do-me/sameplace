@@ -248,6 +248,20 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
 .sp-map-pane { position: relative; min-block-size: 0; min-inline-size: 0; background: #e6ebf2; }
 .sp-places-map { inline-size: 100%; block-size: 100%; }
 .sp-places-map .maplibregl-ctrl-top-right { z-index: 20; }
+.sp-map-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  inline-size: 100%;
+  block-size: 100%;
+  padding: 1rem;
+  text-align: center;
+  color: var(--sp-ink-secondary);
+  font-size: 0.82rem;
+}
+.sp-map-fallback-coords { font-family: var(--sp-font-mono); font-size: 0.74rem; color: var(--sp-ink-muted); }
 
 .sp-pinned-stats {
   display: none;

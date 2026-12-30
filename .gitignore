@@ -3,6 +3,6 @@ __pycache__/
 .vscode/
 data/
 dist/
-static/
+sameplace/static/maps/
 labeling-dataset.parquet
 results.csv

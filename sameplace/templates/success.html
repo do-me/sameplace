@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 
 {% block title %}Labeling Complete{% endblock %}
-{% block body_class %}{{ 'page-centered' if g.ft == 'buildings' else 'sp-body sp-centered-body' }}{% endblock %}
+{% block body_class %}{{ 'page-centered' if is_buildings else 'sp-body sp-centered-body' }}{% endblock %}
 
 {% block body %}
   {% set on_review = request.endpoint.endswith('review_pair') %}
-  {% if g.ft == 'buildings' %}
+  {% if is_buildings %}
   <div class="info-box success">
     <h1>🎉 All Buildings {{ 'Reviewed' if on_review else 'Labeled' }}!</h1>
     <p>

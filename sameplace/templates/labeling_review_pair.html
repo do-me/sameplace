@@ -101,12 +101,12 @@
 
     function previousPair() {
         {% if places %}if (!HAS_PREV) return;{% endif %}
-        window.location.href = withUiState({{ feature_url('labeling.review_pair', idx=idx-1) | tojson }});
+        window.location.href = withUiState({{ feature_url('labeling.review_pair', idx=(idx - 1) if (idx is not none and idx > 0) else 0) | tojson }});
     }
 
     function nextPair() {
         {% if places %}if (!HAS_NEXT) return;{% endif %}
-        window.location.href = withUiState({{ feature_url('labeling.review_pair', idx=idx+1) | tojson }});
+        window.location.href = withUiState({{ feature_url('labeling.review_pair', idx=(idx + 1) if idx is not none else 0) | tojson }});
     }
 
     {% if places %}

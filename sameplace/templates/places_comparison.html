@@ -72,7 +72,7 @@
       </svg>
     </span>
     <span class="sp-distance-tag {{ 'is-far' if ctx.distance_far else '' }}" title="Great-circle distance between Record A and Record B">
-      {{ ctx.distance_label }}{% if ctx.distance_m >= 1 %} apart{% endif %}
+      {{ ctx.distance_text }}
     </span>
     {% if ctx.user_vote and not on_review_page %}
     <span class="sp-prior-tag">Previously labeled: {{ ctx.user_vote.label }}</span>

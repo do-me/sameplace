@@ -1,5 +1,52 @@
 {% extends "base.html" %}
 
+{% block map_assets %}{% if g.ft == 'places' %}{% include "_places_map_assets.html" %}{% endif %}{% endblock %}
+
+{% block head %}
+{% if g.ft == 'places' %}
+<script>
+  (function () {
+    var DEFAULT_MATCH_COLOR = '#16a34a';
+    var DEFAULT_MATCH_INK = '#166534';
+    function matchInk(hex) {
+      var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+      if (!m) return DEFAULT_MATCH_INK;
+      if (hex.toLowerCase() === DEFAULT_MATCH_COLOR) return DEFAULT_MATCH_INK;
+      var r = parseInt(m[1], 16), g = parseInt(m[2], 16), b = parseInt(m[3], 16);
+      function lin(c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+      function lum(t) { return 0.2126 * lin(r * t) + 0.7152 * lin(g * t) + 0.0722 * lin(b * t); }
+      var maxL = (0.9301 + 0.05) / 4.8 - 0.05;
+      var lo = 0, hi = 1;
+      if (lum(1) > maxL) {
+        for (var i = 0; i < 16; i++) {
+          var mid = (lo + hi) / 2;
+          if (lum(mid) > maxL) hi = mid; else lo = mid;
+        }
+      } else { lo = 1; }
+      function h(c) { return Math.max(0, Math.min(255, Math.floor(c * lo))).toString(16).padStart(2, '0'); }
+      return '#' + h(r) + h(g) + h(b);
+    }
+    try {
+      var root = document.documentElement;
+      var params = new URLSearchParams(window.location.search);
+      if (params.get('hl') === '0') root.dataset.highlightMatches = 'off';
+      var mc = (params.get('hl_color') || '').trim().toLowerCase();
+      if (/^[0-9a-f]{6}$/.test(mc) && ('#' + mc) !== DEFAULT_MATCH_COLOR) {
+        var hex = '#' + mc;
+        root.style.setProperty('--sp-same-color', hex);
+        root.style.setProperty('--sp-same-ink', matchInk(hex));
+      }
+      if (params.get('pin') === '1') {
+        root.dataset.pinLeaderboard = 'on';
+      }
+    } catch (e) {}
+  })();
+</script>
+{% endif %}
+{% endblock %}
+
+{% block map_scripts %}{% if g.ft == 'places' %}<script type="module" src="{{ url_for('static', filename='js/places_map.js') }}"></script>{% endif %}{% endblock %}
+
 {% block body_class %}{{ 'sp-body sp-workspace-body' if g.ft == 'places' else '' }}{% endblock %}
 
 {% block map %}
@@ -62,7 +109,7 @@
       <span class="sp-dataset-name" title="{{ pair_context.current_dataset }}">{{ pair_context.current_dataset }}</span>
       {% endif %}
       {% if on_review %}
-      <span class="sp-progress-count">{{ idx + 1 }} / {{ n_left }}<span class="sp-progress-ratio"> reviewed</span></span>
+      <span class="sp-progress-count">{% if idx is not none %}{{ idx + 1 }} / {{ n_left }}<span class="sp-progress-ratio"> reviewed</span>{% else %}Not yet labeled{% endif %}</span>
       {% elif pair_context.is_filtered_mode %}
       <span class="sp-progress-count">{{ pair_context.queue_label }}<span class="sp-progress-ratio"> ({{ pair_context.labeled_pairs }}/{{ pair_context.total_pairs }} labeled)</span></span>
       {% else %}
@@ -75,7 +122,7 @@
     {% endif %}
 
     <div class="sp-topbar-actions">
-      <a href="https://docs.overturemaps.org/guides/places/labeling-guide/" target="_blank" rel="noopener noreferrer" class="sp-tool-btn sp-tool-btn-accent" data-guide-link title="Open Places Labeling Guide in a new tab (G)">
+      <a href="{{ places_guide_url }}" target="_blank" rel="noopener noreferrer" class="sp-tool-btn sp-tool-btn-accent" data-guide-link title="Open Places Labeling Guide in a new tab (G)">
         <span>Guide</span>
         <svg class="sp-ext-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
         <kbd class="sp-kbd sp-hide-compact">G</kbd>

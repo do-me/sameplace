@@ -1,9 +1,10 @@
 """Places labeling UI helpers: label display names, URL-state validation, attribute matching, and pair view context."""
 
 import json
+import math
 import re
 from typing import Dict, List, Optional
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import pandas as pd
 
@@ -11,7 +12,9 @@ from sameplace import spatial
 from sameplace.place_pairs import MISSING
 from sameplace.state import State
 
-# Single source of truth for Places UI label display names
+# Single source of truth for Places UI label display names and public guide URL
+PLACES_GUIDE_URL = "https://docs.overturemaps.org/guides/places/labeling-guide/"
+
 PLACES_LABEL_DISPLAY: Dict[str, str] = {
     "match": "Match",
     "no_match": "No match",
@@ -28,6 +31,12 @@ FILTERED_QUEUE_LABELS: Dict[str, str] = {
 _RECT_RE = re.compile(r"[0-9]{1,5},[0-9]{1,5},[0-9]{1,5},[0-9]{1,5}")
 _BASEMAP_ID_RE = re.compile(r"[a-z0-9-]{1,64}")
 _HEX_COLOR_RE = re.compile(r"[0-9a-fA-F]{6}")
+_URL_SPLIT_RE = re.compile(r",\s+|,(?=https?://)", re.IGNORECASE)
+_LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_TRACKING_PARAMS = frozenset({"fbclid", "gclid"})
+_ALLOWED_LOOKUP_PLACEHOLDERS = frozenset({
+    "name", "address", "taxonomy", "phone", "website", "socials", "email", "brand", "lat", "lon",
+})
 
 
 def label_name(label: str, feature_type: Optional[str] = "places") -> str:
@@ -45,18 +54,56 @@ def format_notes(notes: dict) -> str:
     )
 
 
+def is_safe_custom_url(raw: str, max_len: int = 2048) -> bool:
+    """Allow https:// URLs everywhere, plus http:// only for local development hosts."""
+    if not isinstance(raw, str) or not raw or len(raw) > max_len:
+        return False
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        return False
+    try:
+        parsed = urlsplit(raw)
+    except ValueError:
+        return False
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if not (parsed.netloc and host):
+        return False
+    if scheme == "https":
+        return True
+    return scheme == "http" and host in _LOCAL_HTTP_HOSTS
+
+
 def _is_valid_style_param(style: str) -> bool:
     if not style or len(style) > 500:
         return False
     if _BASEMAP_ID_RE.fullmatch(style):
         return True
-    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in style):
+    return is_safe_custom_url(style, max_len=500)
+
+
+def _is_safe_action_url_template(raw: str) -> bool:
+    if not isinstance(raw, str):
         return False
-    try:
-        parsed = urlsplit(style)
-    except ValueError:
+    trimmed = raw.strip()
+    if not trimmed or len(trimmed) > 2048:
         return False
-    return parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc and parsed.hostname)
+    if any((ch.isspace() and ch != " ") or ord(ch) < 32 or ord(ch) == 127 for ch in trimmed):
+        return False
+    if not re.match(r"^https?://", trimmed, re.IGNORECASE):
+        return False
+    head = re.sub(r"^https?://", "", trimmed, count=1, flags=re.IGNORECASE).split("?", 1)[0].split("#", 1)[0]
+    if "\\" in head:
+        return False
+    authority = head.split("/", 1)[0]
+    if not authority or any(c in authority for c in '{} "\\'):
+        return False
+    for match in re.finditer(r"\{([^}]*)\}", trimmed):
+        if match.group(1).lower() not in _ALLOWED_LOOKUP_PLACEHOLDERS:
+            return False
+    probed = re.sub(r"\{[a-z_]+\}", "x", trimmed, flags=re.IGNORECASE).replace(" ", "%20").replace('"', "%22")
+    if "{" in probed or "}" in probed:
+        return False
+    return is_safe_custom_url(probed)
 
 
 def ui_state_params(mapping) -> Dict[str, str]:
@@ -104,14 +151,25 @@ def ui_state_params(mapping) -> Dict[str, str]:
     if (mapping.get("pin") or "").strip() == "1":
         out["pin"] = "1"
 
-    for key in ("actions", "styles"):
+    for key, item_ok in (
+        ("actions", lambda item: isinstance(item, dict) and _is_safe_action_url_template(item.get("url", ""))),
+        ("styles", lambda item: isinstance(item, dict) and is_safe_custom_url(item.get("url", ""), max_len=500)),
+    ):
         raw = (mapping.get(key) or "").strip()
         if raw and len(raw) <= 4096:
             try:
-                if isinstance(json.loads(raw), list):
-                    out[key] = raw
+                parsed = json.loads(raw)
             except ValueError:
-                pass
+                continue
+            if not isinstance(parsed, list):
+                continue
+            kept = [item for item in parsed if item_ok(item)]
+            if not parsed:
+                out[key] = raw
+            elif kept:
+                encoded = raw if len(kept) == len(parsed) else json.dumps(kept, separators=(",", ":"))
+                if len(encoded) <= 4096:
+                    out[key] = encoded
 
     return out
 
@@ -138,19 +196,29 @@ def build_pair_context(
     mode: Optional[str],
     dataset: Optional[str],
     user_stats: Optional[List[Dict]] = None,
+    n_left: Optional[int] = None,
 ) -> Dict:
     """Build structured presentation metadata for the Places pair-comparison UI."""
     geom_a, geom_b = state.data.geometries(key)
     loc_a, loc_b = geom_a.centroid, geom_b.centroid
     distance_m = spatial.haversine_distance_m(loc_a, loc_b)
+    distance_valid = math.isfinite(distance_m) and distance_m >= 0
+    distance_m_rounded = round(distance_m) if distance_valid else None
+    distance_label = spatial.format_distance(distance_m)
+    distance_text = (
+        distance_label
+        if (not distance_valid or distance_label == "Same spot")
+        else f"{distance_label} apart"
+    )
 
     attr_a, attr_b = attr[0], attr[1]
     id_b, provider_b, id_a, provider_a = key
 
     total_pairs = len(state.pairs)
-    n_left = state.get_n_left(mode, username) if mode else 0
-    labeled_pairs = state.get_labeled_pair_count()
+    if n_left is None:
+        n_left = state.get_n_left(mode, username) if mode else 0
     is_filtered_mode = mode in FILTERED_QUEUE_LABELS
+    labeled_pairs = state.get_labeled_pair_count() if is_filtered_mode else None
     done_pairs = max(0, total_pairs - n_left) if mode != "review" else n_left
     progress_pct = round((done_pairs / total_pairs) * 100) if total_pairs else 0
     queue_label = f"{n_left} {FILTERED_QUEUE_LABELS[mode]}" if is_filtered_mode else ""
@@ -183,14 +251,15 @@ def build_pair_context(
         }
 
     return {
-        "distance_m": round(distance_m),
-        "distance_label": spatial.format_distance(distance_m),
-        "distance_far": distance_m >= 300,
+        "distance_m": distance_m_rounded,
+        "distance_label": distance_label,
+        "distance_text": distance_text,
+        "distance_far": distance_valid and distance_m >= 300,
         "map_config": {
             "a": _map_record(attr_a, loc_a),
             "b": _map_record(attr_b, loc_b),
-            "distance_m": round(distance_m),
-            "distance_label": spatial.format_distance(distance_m),
+            "distance_m": distance_m_rounded or 0,
+            "distance_label": distance_label,
             "interactive": True,
         },
         "record_id_a": id_a,
@@ -225,21 +294,29 @@ def parse_urls(raw) -> List[Dict[str, str]]:
     if raw in (None, "", MISSING):
         return []
     items = []
-    for part in str(raw).split(","):
+    for part in _URL_SPLIT_RE.split(str(raw)):
         token = part.strip()
         if not token:
             continue
         if "://" in token:
-            parsed = urlsplit(token)
-            if parsed.scheme.lower() not in ("http", "https"):
+            try:
+                parsed = urlsplit(token)
+            except ValueError:
+                continue
+            if parsed.scheme.lower() not in ("http", "https") or not (parsed.netloc and parsed.hostname):
                 continue
             href = token
         else:
             if ":" in token.split("/", 1)[0]:
                 continue
             href = f"https://{token}"
-            parsed = urlsplit(href)
-        host = parsed.netloc.removeprefix("www.")
+            try:
+                parsed = urlsplit(href)
+            except ValueError:
+                continue
+            if not (parsed.netloc and parsed.hostname):
+                continue
+        host = parsed.netloc.lower().removeprefix("www.")
         path = parsed.path.rstrip("/")
         label = f"{host}{path}" if host else token
         items.append({"href": href, "label": label, "raw": token})
@@ -273,8 +350,27 @@ def _phones_match(raw_a, raw_b) -> bool:
     return False
 
 
+def _is_tracking_param(name: str) -> bool:
+    low = name.lower()
+    return low.startswith("utm_") or low in _TRACKING_PARAMS
+
+
 def _norm_url_set(raw) -> set:
-    return {u["label"].casefold().rstrip("/") for u in parse_urls(raw)}
+    out = set()
+    for item in parse_urls(raw):
+        try:
+            parsed = urlsplit(item["href"])
+        except ValueError:
+            continue
+        host = parsed.netloc.lower().removeprefix("www.")
+        path = parsed.path.rstrip("/").casefold()
+        query = tuple(sorted(
+            (k.casefold(), v)
+            for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+            if not _is_tracking_param(k)
+        ))
+        out.add((host, path, query))
+    return out
 
 
 def _norm_email_set(raw) -> set:

@@ -5,41 +5,30 @@
    Horizontal/Vertical layout, floating drag/resize, and workspace splitter.
    ========================================================================== */
 
-(function () {
-  'use strict';
+import {
+  DEFAULT_MATCH_COLOR,
+  LOOKUP_PLACEMENTS,
+  MAX_PARAM_LEN,
+  RESERVED_LOOKUP_KEYS,
+  URL_STATE_KEYS,
+  clampFloatRect,
+  computeMatchInk,
+  el,
+  formatRectParam,
+  parseRectParam,
+  resolveLookupUrl,
+  sanitizeGlyph,
+  sanitizeKey,
+  validateLookupUrl,
+} from './places_core.js';
 
-  const DEFAULT_MATCH_COLOR = '#16a34a';
-  const DEFAULT_MATCH_INK = '#166534';
-  const DEFAULT_VERTICAL_SPLIT = 60;
-  const MAX_LOOKUP_ACTIONS = 12;
-  const MAX_ACTIONS_PARAM_LEN = 4096;
-  const VALID_LAYOUTS = ['horizontal', 'vertical'];
-  const URL_STATE_KEYS = [
-    'view', 'float', 'split', 'rect', 'style',
-    'thematic', 'satellite', 'styles', 'hl', 'hl_color', 'pin', 'actions',
-  ];
-  const DEFAULT_GUIDE_URL = 'https://docs.overturemaps.org/guides/places/labeling-guide/';
-  const SVG_NS = 'http://www.w3.org/2000/svg';
+const DEFAULT_VERTICAL_SPLIT = 60;
+const MAX_LOOKUP_ACTIONS = 12;
+const VALID_LAYOUTS = ['horizontal', 'vertical'];
+const DEFAULT_GUIDE_URL = 'https://docs.overturemaps.org/guides/places/labeling-guide/';
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
-  /* ---------- Reusable DOM, Event & Pointer Helpers ---------- */
-  function el(tag, attrs, ...children) {
-    const node = document.createElement(tag);
-    if (attrs) {
-      for (const [k, v] of Object.entries(attrs)) {
-        if (v === undefined || v === null || v === false) continue;
-        if (k === 'class') node.className = v;
-        else if (k === 'dataset') Object.assign(node.dataset, v);
-        else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
-        else if (k === 'disabled' || k === 'selected' || k === 'hidden') node[k] = Boolean(v);
-        else node.setAttribute(k, v === true ? '' : String(v));
-      }
-    }
-    children.flat().forEach((c) => {
-      if (c !== null && c !== undefined && c !== false) node.append(c);
-    });
-    return node;
-  }
-
+  /* ---------- Reusable Event & Pointer Helpers ---------- */
   function eventHitsAny(e, ...targets) {
     const path = typeof e.composedPath === 'function' ? e.composedPath() : null;
     return targets.some((t) => t && (path ? path.includes(t) : t.contains(e.target)));
@@ -362,9 +351,8 @@
         root.style.removeProperty('--sp-same-color');
         root.style.removeProperty('--sp-same-ink');
       } else {
-        const ink = typeof window.__sameplaceMatchInk === 'function' ? window.__sameplaceMatchInk(color) : DEFAULT_MATCH_INK;
         root.style.setProperty('--sp-same-color', color);
-        root.style.setProperty('--sp-same-ink', ink);
+        root.style.setProperty('--sp-same-ink', computeMatchInk(color));
       }
       if (persist) SameplaceState.setParams({ hl_color: color === DEFAULT_MATCH_COLOR ? null : color.slice(1) });
       syncControls();
@@ -482,80 +470,9 @@
     ]],
   ].map(([group, rows]) => ({ group, items: rows.map(([label, icon, url]) => ({ label, icon, url })) }));
 
-  const LOOKUP_PLACEMENTS = [
-    ['record', 'Record'], ['name', 'Name'], ['address', 'Address'], ['taxonomy', 'Taxonomy'],
-    ['phone', 'Phone'], ['website', 'Website'], ['socials', 'Socials'], ['email', 'Email'],
-    ['brand', 'Brand'], ['confidence', 'Confidence'], ['operating_status', 'Status'], ['provider', 'Provider'],
-  ].map(([id, label]) => ({ id, label }));
   const VALID_LOOKUP_PLACEMENTS = new Set(LOOKUP_PLACEMENTS.map((p) => p.id));
-
-  const DEFAULT_LOOKUP_ACTIONS = [];
-  const RESERVED_SHORTCUT_KEYS = new Set(['g', 'n', 's', 'c', 'r', 'm', 'u']);
   const SHORTCUT_KEY_RE = /^[a-z0-9]$/;
   const configuredShortcutKeys = new Set();
-
-  const ALLOWED_LOOKUP_PLACEHOLDERS = new Set([
-    'name', 'address', 'taxonomy', 'phone', 'website', 'socials', 'email', 'brand', 'lat', 'lon',
-  ]);
-  const LOOKUP_URL_CHARS_RE = /^https?:\/\/[^\s\u0000-\u001f\u007f]+$/i;
-  const LOOKUP_TEMPLATE_DISALLOWED_RE = /[^\S ]|[\u0000-\u001f\u007f]/;
-  const glyphSegmenter =
-    typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
-      ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
-      : null;
-
-  function sanitizeGlyph(raw) {
-    const trimmed = String(raw || '').trim();
-    if (!trimmed) return '';
-    const chars = glyphSegmenter
-      ? Array.from(glyphSegmenter.segment(trimmed), (s) => s.segment)
-      : Array.from(trimmed);
-    return chars.slice(0, 2).join('');
-  }
-
-  function isSafeHttpUrl(raw) {
-    if (!LOOKUP_URL_CHARS_RE.test(raw)) return false;
-    try {
-      const parsed = new URL(raw);
-      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname);
-    } catch {
-      return false;
-    }
-  }
-
-  function validateLookupUrl(raw) {
-    const trimmed = String(raw || '').trim();
-    if (!/^https?:\/\//i.test(trimmed) || LOOKUP_TEMPLATE_DISALLOWED_RE.test(trimmed)) {
-      return { ok: false, error: 'URL template must start with https:// or http:// with no tabs or newlines.' };
-    }
-    const head = trimmed.replace(/^https?:\/\//i, '').split(/[?#]/, 1)[0];
-    if (head.includes('\\')) return { ok: false, error: 'Backslashes are not allowed in the URL host or path.' };
-    const authority = head.split('/', 1)[0];
-    if (!authority || /[{} "\\]/.test(authority)) {
-      return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname (no spaces).' };
-    }
-    for (const match of trimmed.matchAll(/\{([^}]*)\}/g)) {
-      if (!ALLOWED_LOOKUP_PLACEHOLDERS.has(match[1].toLowerCase())) {
-        return { ok: false, error: `Unknown placeholder {${match[1]}}.` };
-      }
-    }
-    const probed = trimmed
-      .replace(/\{([a-z_]+)\}/gi, (_, k) => {
-        const key = k.toLowerCase();
-        if (key === 'lat' || key === 'lon') return '1.0';
-        return key === 'website' || key === 'socials' ? 'https%3A%2F%2Fexample.com' : 'a%20b';
-      })
-      .replace(/ /g, '%20')
-      .replace(/"/g, '%22');
-    if (/[{}]/.test(probed)) return { ok: false, error: 'Unmatched brace in URL template.' };
-    if (!isSafeHttpUrl(probed)) return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname.' };
-    return { ok: true, url: trimmed };
-  }
-
-  function normalizeShortcutKey(raw) {
-    const val = String(raw || '').trim().toLowerCase();
-    return SHORTCUT_KEY_RE.test(val) && !RESERVED_SHORTCUT_KEYS.has(val) ? val : '';
-  }
 
   function validateShortcutKeys(rawA, rawB, existingActions, ignoreIdx = -1) {
     const a = String(rawA || '').trim().toLowerCase();
@@ -565,7 +482,7 @@
       if (!SHORTCUT_KEY_RE.test(val)) {
         return { ok: false, side, error: `Shortcut Key ${side} must be a single letter or digit (a-z, 0-9).` };
       }
-      if (RESERVED_SHORTCUT_KEYS.has(val)) {
+      if (RESERVED_LOOKUP_KEYS.has(val)) {
         return { ok: false, side, error: `Key "${val.toUpperCase()}" is reserved for app shortcuts (G, N, S, C, R, M, U).` };
       }
     }
@@ -593,8 +510,8 @@
     const icon = Object.hasOwn(LOOKUP_ICONS, raw.icon) ? raw.icon : 'link';
     const glyph = sanitizeGlyph(raw.glyph);
     const place = VALID_LOOKUP_PLACEMENTS.has(raw.place) ? raw.place : 'record';
-    let keyA = normalizeShortcutKey(raw.keyA);
-    let keyB = normalizeShortcutKey(raw.keyB);
+    let keyA = sanitizeKey(raw.keyA);
+    let keyB = sanitizeKey(raw.keyB);
     if (usedKeys) {
       if (keyA && usedKeys.has(keyA)) keyA = '';
       if (keyA) usedKeys.add(keyA);
@@ -625,7 +542,7 @@
   function loadUrlLookupActions() {
     try {
       const raw = SameplaceState.getParam('actions');
-      if (raw === null || raw.length > MAX_ACTIONS_PARAM_LEN) return [];
+      if (raw === null || raw.length > MAX_PARAM_LEN) return [];
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
       const usedKeys = new Set();
@@ -650,38 +567,6 @@
       svg.appendChild(p);
     });
     return svg;
-  }
-
-  function resolveLookupUrl(template, rec) {
-    if (!rec) return null;
-    let totalTokens = 0;
-    let nonEmptyTokens = 0;
-    let resolved = template.replace(/\{([a-z_]+)\}/gi, (match, rawKey) => {
-      const key = rawKey.toLowerCase();
-      if (!ALLOWED_LOOKUP_PLACEHOLDERS.has(key)) return match;
-      totalTokens += 1;
-      const val = String(rec[key] ?? '').trim();
-      if (!val) return '\u0000';
-      nonEmptyTokens += 1;
-      return encodeURIComponent(val);
-    });
-    if (totalTokens > 0 && nonEmptyTokens === 0) return null;
-    if (resolved.includes('\u0000')) {
-      resolved = resolved
-        .replace(/"([^"]*)"/g, (match, inner) => {
-          if (!inner.includes('\u0000')) return match;
-          const cleaned = inner.replace(/\u0000/g, '').replace(/ {2,}/g, ' ').trim();
-          return cleaned ? `"${cleaned}"` : '';
-        })
-        .replace(/\u0000/g, '');
-    }
-    const splitIdx = resolved.search(/[?#]/);
-    const rawHead = splitIdx === -1 ? resolved : resolved.slice(0, splitIdx);
-    const rawTail = splitIdx === -1 ? '' : resolved.slice(splitIdx);
-    const head = rawHead.replace(/ {2,}/g, ' ').replace(/ +(\/)/g, '$1').replace(/(\/) +/g, '$1').trimEnd();
-    const tail = rawTail.replace(/ {2,}/g, ' ').replace(/ +([?&#=])/g, '$1').replace(/([?&#=]) +/g, '$1').trim();
-    resolved = `${head}${tail}`.replace(/ /g, '%20').replace(/"/g, '%22');
-    return isSafeHttpUrl(resolved) ? resolved : null;
   }
 
   function initLookupActions() {
@@ -894,10 +779,15 @@
     const buildActionLink = (action, letter, rec) => {
       const href = resolveLookupUrl(action.url, rec);
       if (!href) return null;
+      let host = '';
+      try {
+        host = new URL(href).hostname;
+      } catch {
+        host = '';
+      }
       const shortcut = letter === 'A' ? action.keyA : action.keyB;
-      const desc = shortcut
-        ? `${action.label} (Record ${letter}, ${shortcut.toUpperCase()})`
-        : `${action.label} (Record ${letter})`;
+      const meta = [`Record ${letter}`, host, shortcut ? shortcut.toUpperCase() : ''].filter(Boolean).join(', ');
+      const desc = `${action.label} (${meta})`;
       return el('a', {
         class: 'sp-icon-link', href, target: '_blank', rel: 'noopener noreferrer',
         dataset: shortcut ? { shortcutKey: shortcut } : undefined,
@@ -999,8 +889,8 @@
 
     function commitActionList(candidate, focusTarget) {
       const serialized = serializeActionsParam(candidate);
-      if (serialized && serialized.length > MAX_ACTIONS_PARAM_LEN) {
-        showError(`Lookup buttons exceed URL limit (${MAX_ACTIONS_PARAM_LEN} characters).`);
+      if (serialized && serialized.length > MAX_PARAM_LEN) {
+        showError(`Lookup buttons exceed URL limit (${MAX_PARAM_LEN} characters).`);
         return false;
       }
       actions = candidate;
@@ -1265,8 +1155,8 @@
       });
       if (!entry) return showError('Invalid lookup button configuration.', urlInput);
       const nextSerialized = serializeActionsParam([...actions, entry]);
-      if (nextSerialized && nextSerialized.length > MAX_ACTIONS_PARAM_LEN) {
-        return showError(`Lookup buttons exceed URL limit (${MAX_ACTIONS_PARAM_LEN} characters).`, urlInput);
+      if (nextSerialized && nextSerialized.length > MAX_PARAM_LEN) {
+        return showError(`Lookup buttons exceed URL limit (${MAX_PARAM_LEN} characters).`, urlInput);
       }
       actions.push(entry);
       editingKeysIdx = null;
@@ -1328,35 +1218,18 @@
       const pr = panel.getBoundingClientRect();
       return { left: pr.left - ws.left, top: pr.top - ws.top, width: pr.width, height: pr.height };
     };
-    const parseRectParam = (raw) => {
-      if (!raw || !/^\d{1,5},\d{1,5},\d{1,5},\d{1,5}$/.test(raw)) return null;
-      const [left, top, width, height] = raw.split(',').map((v) => parseInt(v, 10));
-      return { left, top, width, height };
-    };
-    const formatRectParam = (rect) =>
-      rect ? [rect.left, rect.top, rect.width, rect.height].map((v) => Math.max(0, Math.min(99999, Math.round(v)))).join(',') : null;
 
     function clearPanelFloatStyles() {
       delete workspace.dataset.floatCustom;
       if (panel) ['left', 'top', 'width', 'height'].forEach((p) => panel.style.removeProperty(p));
     }
 
-    function clampFloatRect(rect, layout) {
-      const wsW = workspace.clientWidth;
-      const wsH = workspace.clientHeight;
-      if (wsW <= 0 || wsH <= 0) return rect;
-      const maxW = Math.max(200, wsW - FLOAT_MARGIN * 2);
-      const maxH = Math.max(160, wsH - FLOAT_MARGIN * 2);
-      const width = Math.round(Math.max(Math.min(minFloatWidth(layout), maxW), Math.min(maxW, rect.width)));
-      const height = Math.round(Math.max(Math.min(MIN_FLOAT_HEIGHT, maxH), Math.min(maxH, rect.height)));
-      const left = Math.round(Math.max(FLOAT_MARGIN, Math.min(Math.max(FLOAT_MARGIN, wsW - FLOAT_MARGIN - width), rect.left)));
-      const top = Math.round(Math.max(FLOAT_MARGIN, Math.min(Math.max(FLOAT_MARGIN, wsH - FLOAT_MARGIN - height), rect.top)));
-      return { left, top, width, height };
-    }
-
     function applyFloatRect(rect, layout) {
       if (!panel || window.innerWidth <= 860) return null;
-      const c = clampFloatRect(rect, layout);
+      const c = clampFloatRect(rect, layout, workspace.clientWidth, workspace.clientHeight, {
+        margin: FLOAT_MARGIN,
+        minHeight: MIN_FLOAT_HEIGHT,
+      });
       workspace.dataset.floatCustom = 'true';
       Object.assign(panel.style, { left: `${c.left}px`, top: `${c.top}px`, width: `${c.width}px`, height: `${c.height}px` });
       return c;
@@ -1589,7 +1462,7 @@
     recenterMap: (animate = true) => window.SameplaceMap?.recenter(animate),
     hasLookupShortcut(rawKey) {
       const k = String(rawKey || '').toLowerCase();
-      return SHORTCUT_KEY_RE.test(k) && !RESERVED_SHORTCUT_KEYS.has(k) && configuredShortcutKeys.has(k);
+      return SHORTCUT_KEY_RE.test(k) && !RESERVED_LOOKUP_KEYS.has(k) && configuredShortcutKeys.has(k);
     },
     handleLookupShortcut(rawKey) {
       const k = String(rawKey || '').toLowerCase();
@@ -1603,7 +1476,7 @@
     focusNotes: () => document.getElementById('label-notes')?.focus(),
   };
 
-  document.addEventListener('DOMContentLoaded', () => {
+  function bootPlacesUI() {
     initCopyButtons();
     initPopoverFallback();
     initKappaColors();
@@ -1621,5 +1494,10 @@
         notes.blur();
       }
     });
-  });
-})();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootPlacesUI);
+  } else {
+    bootPlacesUI();
+  }
