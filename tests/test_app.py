@@ -557,14 +557,10 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     assert empty_resp.status_code == 302
     assert parse_qs(urlsplit(empty_resp.headers["Location"]).query) == {"actions": ["[]"]}
 
-    # Legacy ?view=overlay normalizes cleanly to view=vertical&float=1
+    # Legacy ?view=overlay shim was removed (invalid view is omitted)
     overlay_resp = client.get("/places/label?view=overlay&style=osm-vector")
     assert overlay_resp.status_code == 302
-    assert parse_qs(urlsplit(overlay_resp.headers["Location"]).query) == {
-        "view": ["vertical"],
-        "float": ["1"],
-        "style": ["osm-vector"],
-    }
+    assert parse_qs(urlsplit(overlay_resp.headers["Location"]).query) == {"style": ["osm-vector"]}
 
     # Fresh browser session (MissingDataset) forwards validated Places URL state into /places/
     fresh_client = app.test_client()
@@ -573,6 +569,38 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     missing_parsed = urlsplit(missing_resp.headers["Location"])
     assert missing_parsed.path == "/places/"
     assert parse_qs(missing_parsed.query) == {"view": ["vertical"], "hl": ["0"], "actions": ["[]"]}
+
+    # Stale/unknown dataset cookie redirects to /places/?<config> instead of 500 KeyError
+    stale_client = app.test_client()
+    with stale_client.session_transaction() as sess:
+        sess["dataset"] = "deleted_dataset"
+        sess["username"] = "alice"
+    stale_resp = stale_client.get("/places/label?view=vertical&float=1&pin=1")
+    assert stale_resp.status_code == 302
+    stale_parsed = urlsplit(stale_resp.headers["Location"])
+    assert stale_parsed.path == "/places/"
+    assert parse_qs(stale_parsed.query) == {"view": ["vertical"], "float": ["1"], "pin": ["1"]}
+
+    # Places session with username="unknown" or blank asks who it is (redirects to /places/?<config>)
+    for bad_user in ("unknown", ""):
+        anon_client = app.test_client()
+        with anon_client.session_transaction() as sess:
+            sess["dataset"] = "pairs"
+            sess["username"] = bad_user
+        for path in ("/places/label?view=vertical&hl=0", "/places/review?view=vertical&hl=0"):
+            anon_resp = anon_client.get(path)
+            assert anon_resp.status_code == 302
+            anon_parsed = urlsplit(anon_resp.headers["Location"])
+            assert anon_parsed.path == "/places/"
+            assert parse_qs(anon_parsed.query) == {"view": ["vertical"], "hl": ["0"]}
+        anon_post = anon_client.post(
+            "/places/store-label?view=vertical&hl=0",
+            data={**key_form(DEFAULT_KEYS[0]), "label": MATCH},
+        )
+        assert anon_post.status_code == 302
+        anon_post_parsed = urlsplit(anon_post.headers["Location"])
+        assert anon_post_parsed.path == "/places/"
+        assert parse_qs(anon_post_parsed.query) == {"view": ["vertical"], "hl": ["0"]}
 
     # Invalid params (including unsafe style URLs and non-ASCII digits in rect) are strictly rejected
     bad_qs = urlencode({
@@ -629,18 +657,22 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     assert "All Places Labeled" in success_html and "data-preserve-state" in success_html
 
 
-def test_places_ui_uses_zero_localstorage():
+def test_places_ui_uses_zero_browser_storage(pairs_path, monkeypatch):
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[1] / "sameplace"
-    for rel in (
-        "templates/base.html",
-        "templates/labeling_base.html",
-        "templates/tutorial_places_pair.html",
-        "static/js/places_ui.js",
-        "static/js/places_map.js",
-    ):
-        assert "localStorage" not in (root / rel).read_text(encoding="utf-8"), f"localStorage found in {rel}"
+    forbidden = ("localStorage", "sessionStorage", "document.cookie", "indexedDB")
+    for path in list((root / "templates").glob("*.html")) + list((root / "static" / "js").glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        for token in forbidden:
+            assert token not in text, f"{token} found in {path.relative_to(root)}"
+
+    # Without SECRET_KEY env var, each app launch gets a fresh random secret (no shared "dev-mode")
+    monkeypatch.delenv("SECRET_KEY", raising=False)
+    app_a = create_app(str(pairs_path), annotation_redundancy=0, consensus_margin=1)
+    app_b = create_app(str(pairs_path), annotation_redundancy=0, consensus_margin=1)
+    assert app_a.secret_key != "dev-mode"
+    assert app_a.secret_key != app_b.secret_key
 
 
 def test_places_stats_button_shows_count_and_kappa_even_outside_top5(app, client):

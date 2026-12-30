@@ -60,7 +60,7 @@ def create_app(data_path: str, annotation_redundancy: int, consensus_margin: int
     Create and configure the Flask app.
     """
     app = Flask(__name__)
-    app.secret_key = os.getenv("SECRET_KEY") or "dev-mode"
+    app.secret_key = os.getenv("SECRET_KEY") or os.urandom(32)
     app.maps_dir = Path(app.static_folder) / "maps"
     app.url_map.strict_slashes = False
     app.url_map.converters["ft"] = FeatureTypeConverter
@@ -469,8 +469,10 @@ def download_results() -> Response:
 
 def _get_state() -> State:
     dataset = session.get("dataset")
-    if not dataset:
+    if not dataset or dataset not in current_app.state_handler.datasets:
         raise MissingDataset("No dataset selected in the session.")
+    if getattr(g, "ft", None) == "places" and session.get("username") in (None, "", "unknown"):
+        raise MissingDataset("No annotator selected in the session.")
 
     return current_app.state_handler.get(dataset)
 
@@ -598,9 +600,6 @@ def _ui_state_params(mapping) -> Dict[str, str]:
     view = (mapping.get("view") or "").strip()
     if view == "vertical":
         out["view"] = "vertical"
-    elif view == "overlay":
-        out["view"] = "vertical"
-        out["float"] = "1"
 
     if (mapping.get("float") or "").strip() == "1":
         out["float"] = "1"
@@ -707,12 +706,7 @@ def _places_pair_context(
                     user_note = "" if pd.isna(raw_note) else str(raw_note)
                 break
 
-    websites_a = _parse_urls(attr_a.get("website"))
-    websites_b = _parse_urls(attr_b.get("website"))
-    socials_a = _parse_urls(attr_a.get("socials"))
-    socials_b = _parse_urls(attr_b.get("socials"))
-
-    def lookup_payload(rec, point):
+    def _record_lookup(rec, loc):
         return {
             "name": _clean_attr(rec.get("name")),
             "address": _clean_attr(rec.get("address")),
@@ -722,46 +716,41 @@ def _places_pair_context(
             "socials": _clean_attr(rec.get("socials")),
             "email": _clean_attr(rec.get("email")),
             "brand": _clean_attr(rec.get("brand")),
-            "lat": f"{point.y:.6f}",
-            "lon": f"{point.x:.6f}",
+            "lat": f"{loc.y:.6f}",
+            "lon": f"{loc.x:.6f}",
         }
 
-    map_config = {
-        "a": {
-            "lat": round(loc_a.y, 6),
-            "lon": round(loc_a.x, 6),
-            "name": _clean_attr(attr_a.get("name")),
-            "taxonomy": _clean_attr(attr_a.get("taxonomy")),
-            "provider": _clean_attr(attr_a.get("provider")),
-        },
-        "b": {
-            "lat": round(loc_b.y, 6),
-            "lon": round(loc_b.x, 6),
-            "name": _clean_attr(attr_b.get("name")),
-            "taxonomy": _clean_attr(attr_b.get("taxonomy")),
-            "provider": _clean_attr(attr_b.get("provider")),
-        },
-        "distance_m": round(distance_m),
-        "distance_label": spatial.format_distance(distance_m),
-        "interactive": True,
-    }
+    def _map_record(rec, loc):
+        return {
+            "lat": round(loc.y, 6),
+            "lon": round(loc.x, 6),
+            "name": _clean_attr(rec.get("name")),
+            "taxonomy": _clean_attr(rec.get("taxonomy")),
+            "provider": _clean_attr(rec.get("provider")),
+        }
 
     return {
         "distance_m": round(distance_m),
         "distance_label": spatial.format_distance(distance_m),
         "distance_far": distance_m >= 300,
-        "map_config": map_config,
+        "map_config": {
+            "a": _map_record(attr_a, loc_a),
+            "b": _map_record(attr_b, loc_b),
+            "distance_m": round(distance_m),
+            "distance_label": spatial.format_distance(distance_m),
+            "interactive": True,
+        },
         "record_id_a": id_a,
         "record_id_b": id_b,
         "provider_a": provider_a,
         "provider_b": provider_b,
-        "websites_a": websites_a,
-        "websites_b": websites_b,
-        "socials_a": socials_a,
-        "socials_b": socials_b,
+        "websites_a": _parse_urls(attr_a.get("website")),
+        "websites_b": _parse_urls(attr_b.get("website")),
+        "socials_a": _parse_urls(attr_a.get("socials")),
+        "socials_b": _parse_urls(attr_b.get("socials")),
         "lookup_records": {
-            "A": lookup_payload(attr_a, loc_a),
-            "B": lookup_payload(attr_b, loc_b),
+            "A": _record_lookup(attr_a, loc_a),
+            "B": _record_lookup(attr_b, loc_b),
         },
         "field_status": _compare_place_attrs(attr_a, attr_b),
         "total_pairs": total_pairs,

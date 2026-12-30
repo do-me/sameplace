@@ -1,104 +1,82 @@
 {# Unified Horizontal (2-row, default) & Vertical (2-col) comparison table for Places #}
-{% set rec_a = attr[0] %}
-{% set rec_b = attr[1] %}
-{% set ctx = pair_context %}
-{% set st = ctx.field_status %}
+{% set rec_a, rec_b = attr[0], attr[1] %}
+{% set ctx, st = pair_context, pair_context.field_status %}
 {% set on_review_page = request.endpoint and request.endpoint.endswith('review_pair') %}
-{% set tax_a = rec_a.taxonomy|replace('_', ' ') %}
-{% set tax_b = rec_b.taxonomy|replace('_', ' ') %}
-{% set conf_a = '%.2f'|format(rec_a.confidence) if rec_a.confidence != '—' else '—' %}
-{% set conf_b = '%.2f'|format(rec_b.confidence) if rec_b.confidence != '—' else '—' %}
-{% set status_a = rec_a.operating_status|string|replace('_', ' ') %}
-{% set status_b = rec_b.operating_status|string|replace('_', ' ') %}
+{% set fields = [
+  {'key': 'name',             'h': 'Name',     'v': 'Name',       'copy_label': 'name',       'h_cls': 'sp-cell-name',     'v_cls': 'sp-cell-name',  'dim': true},
+  {'key': 'address',          'h': 'Address',  'v': 'Address',    'copy_label': 'address',    'h_cls': 'sp-cell-address',  'v_cls': '',              'dim': true},
+  {'key': 'taxonomy',         'h': 'Taxonomy', 'v': 'Taxonomy',   'copy_label': 'taxonomy',   'h_cls': 'sp-cell-taxonomy', 'v_cls': '',              'dim': true},
+  {'key': 'phone',            'h': 'Phone',    'v': 'Phone',      'copy_label': 'phone',      'h_cls': 'sp-cell-mono',     'v_cls': 'sp-cell-mono',  'dim': true},
+  {'key': 'website',          'h': 'Website',  'v': 'Website',    'copy_label': 'website',    'h_cls': '',                 'v_cls': '',              'dim': true, 'urls': 'websites'},
+  {'key': 'socials',          'h': 'Socials',  'v': 'Socials',    'copy_label': 'socials',    'h_cls': '',                 'v_cls': '',              'dim': true, 'urls': 'socials'},
+  {'key': 'email',            'h': 'Email',    'v': 'Email',      'copy_label': 'email',      'h_cls': 'sp-cell-email',    'v_cls': 'sp-cell-email', 'dim': true},
+  {'key': 'brand',            'h': 'Brand',    'v': 'Brand',      'copy_label': 'brand',      'h_cls': '',                 'v_cls': '',              'dim': true},
+  {'key': 'confidence',       'h': 'Conf.',    'v': 'Confidence', 'copy_label': 'confidence', 'h_cls': 'sp-cell-num',      'v_cls': 'sp-cell-num',   'dim': false, 'no_same': true},
+  {'key': 'operating_status', 'h': 'Status',   'v': 'Status',     'copy_label': 'status',     'h_cls': '',                 'v_cls': '',              'dim': false},
+  {'key': 'provider',         'h': 'Provider', 'v': 'Provider',   'copy_label': 'provider',   'h_cls': '',                 'v_cls': '',              'dim': false, 'id_title': true},
+] %}
+{% set sides = [
+  {'letter': 'A', 'num': '1', 'row_cls': 'sp-row-a', 'tag_cls': 'sp-rec-tag-a', 'rec': rec_a, 'rec_id': ctx.record_id_a, 'lrec': ctx.lookup_records.A, 'websites': ctx.websites_a, 'socials': ctx.socials_a},
+  {'letter': 'B', 'num': '2', 'row_cls': 'sp-row-b', 'tag_cls': 'sp-rec-tag-b', 'rec': rec_b, 'rec_id': ctx.record_id_b, 'lrec': ctx.lookup_records.B, 'websites': ctx.websites_b, 'socials': ctx.socials_b},
+] %}
 
 {% macro cell_copy_btn(copy_text, label) %}
 <button type="button" class="copy-button sp-cell-copy" data-copy-text="{{ copy_text }}" title="{{ label }}" aria-label="{{ label }}">
-  <svg class="icon-copy" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <rect x="9" y="9" width="13" height="13" rx="2"></rect>
-    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-  </svg>
-  <svg class="icon-check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <polyline points="20 6 9 17 4 12"></polyline>
-  </svg>
+  <svg class="icon-copy" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+  <svg class="icon-check" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
 </button>
 {% endmacro %}
 
-{% macro copy_cell(text, label) %}
-  <div class="sp-cell-val"><span class="sp-cell-text">{{ text }}</span><span class="sp-cell-tools"><span class="sp-cell-actions"></span>{% if text != '—' %}{{ cell_copy_btn(text, label) }}{% endif %}</span></div>
+{% macro attr_td(f, side, vertical=false) %}
+  {% set raw = side.rec[f.key] %}
+  {% if f.key in ('taxonomy', 'operating_status') %}
+    {% set text = raw|string|replace('_', ' ') %}
+  {% elif f.key == 'confidence' %}
+    {% set text = '%.2f'|format(raw) if raw != '—' else '—' %}
+  {% else %}
+    {% set text = raw %}
+  {% endif %}
+  {% set base_cls = f.v_cls if vertical else f.h_cls %}
+  {% set state_cls = 'is-same' if (not f.no_same and st[f.key] == 'same') else ('is-missing' if raw == '—' else '') %}
+  {% set cls = ([base_cls, state_cls] | reject('equalto', '') | join(' ')) %}
+  {% set copy_lbl = 'Copy Record ' ~ side.letter ~ ' ' ~ f.copy_label %}
+  {% set url_items = side[f.urls] if f.urls else [] %}
+  <td{% if vertical %} data-pin-hover="{{ side.letter }}"{% endif %} data-field="{{ f.key }}" data-rec-letter="{{ side.letter }}" data-rec-num="{{ side.num }}" class="{{ cls }}"{% if f.id_title %} title="ID: {{ side.rec_id }}"{% endif %}>
+    <div class="sp-cell-val">
+      {% if url_items %}
+        <div class="sp-url-list">
+          {% for item in url_items %}
+            <a class="sp-ext-link" href="{{ item.href }}" target="_blank" rel="noopener noreferrer" title="{{ item.raw }}">{{ item.label }}</a>
+          {% endfor %}
+        </div>
+      {% else %}
+        <span class="sp-cell-text">{{ text }}</span>
+      {% endif %}
+      <span class="sp-cell-tools"><span class="sp-cell-actions"></span>{% if url_items or text != '—' %}{{ cell_copy_btn(raw if f.urls else text, copy_lbl) }}{% endif %}</span>
+    </div>
+  </td>
 {% endmacro %}
 
 {% macro lookup_actions(letter, record_num, lrec) %}
 {% set search_q = (([lrec.name] if lrec.name else []) + ([lrec.address] if lrec.address else [])) | join(' ') %}
 <div class="sp-rec-actions" role="group" data-rec-letter="{{ letter }}" data-rec-num="{{ record_num }}" aria-label="Lookup tools for Record {{ letter }}">
   {% if search_q %}
-  <a class="sp-icon-link"
-     href="https://www.google.com/maps/search/?api=1&amp;query={{ search_q | urlencode }}"
-     target="_blank"
-     rel="noopener noreferrer"
-     title="Open Record {{ letter }} in Google Maps"
-     aria-label="Open Record {{ letter }} in Google Maps">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
-      <circle cx="12" cy="10" r="3"></circle>
-    </svg>
+  <a class="sp-icon-link" href="https://www.google.com/maps/search/?api=1&amp;query={{ search_q | urlencode }}" target="_blank" rel="noopener noreferrer" title="Open Record {{ letter }} in Google Maps" aria-label="Open Record {{ letter }} in Google Maps">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
   </a>
-  <a class="sp-icon-link"
-     href="https://www.google.com/search?q={{ search_q | urlencode }}"
-     target="_blank"
-     rel="noopener noreferrer"
-     title="Web search Record {{ letter }}"
-     aria-label="Web search Record {{ letter }}">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <circle cx="11" cy="11" r="7"></circle>
-      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-    </svg>
+  <a class="sp-icon-link" href="https://www.google.com/search?q={{ search_q | urlencode }}" target="_blank" rel="noopener noreferrer" title="Web search Record {{ letter }}" aria-label="Web search Record {{ letter }}">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
   </a>
   {% endif %}
-  <a class="sp-icon-link"
-     href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint={{ lrec.lat }},{{ lrec.lon }}"
-     target="_blank"
-     rel="noopener noreferrer"
-     title="Open Street View at Record {{ letter }}"
-     aria-label="Open Street View at Record {{ letter }}">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <circle cx="12" cy="5" r="2.5"></circle>
-      <path d="M9 17v-5a3 3 0 0 1 6 0v5"></path>
-      <path d="M5 19.5c2 1.2 4.5 1.8 7 1.8s5-.6 7-1.8"></path>
-    </svg>
+  <a class="sp-icon-link" href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint={{ lrec.lat }},{{ lrec.lon }}" target="_blank" rel="noopener noreferrer" title="Open Street View at Record {{ letter }}" aria-label="Open Street View at Record {{ letter }}">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"></circle><path d="M9 17v-5a3 3 0 0 1 6 0v5"></path><path d="M5 19.5c2 1.2 4.5 1.8 7 1.8s5-.6 7-1.8"></path></svg>
   </a>
   {% if lrec.name %}
-  <a class="sp-icon-link"
-     href="https://translate.google.com/?sl=auto&amp;tl=en&amp;text={{ lrec.name | urlencode }}&amp;op=translate"
-     target="_blank"
-     rel="noopener noreferrer"
-     title="Translate Record {{ letter }} name"
-     aria-label="Translate Record {{ letter }} name">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M5 8l6 6"></path>
-      <path d="M4 14l6-6 2-3"></path>
-      <path d="M2 5h12"></path>
-      <path d="M7 2h1"></path>
-      <path d="M22 22l-5-10-5 10"></path>
-      <path d="M14 18h6"></path>
-    </svg>
+  <a class="sp-icon-link" href="https://translate.google.com/?sl=auto&amp;tl=en&amp;text={{ lrec.name | urlencode }}&amp;op=translate" target="_blank" rel="noopener noreferrer" title="Translate Record {{ letter }} name" aria-label="Translate Record {{ letter }} name">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"></path></svg>
   </a>
   {% endif %}
 </div>
-{% endmacro %}
-
-{% macro url_cell(items, raw_text, label) %}
-  {% if items %}
-    <div class="sp-cell-val">
-      <div class="sp-url-list">
-        {% for item in items %}
-          <a class="sp-ext-link" href="{{ item.href }}" target="_blank" rel="noopener noreferrer" title="{{ item.raw }}">{{ item.label }}</a>
-        {% endfor %}
-      </div>
-      <span class="sp-cell-tools"><span class="sp-cell-actions"></span>{{ cell_copy_btn(raw_text, label) }}</span>
-    </div>
-  {% else %}
-    {{ copy_cell(raw_text, label) }}
-  {% endif %}
 {% endmacro %}
 
 <div class="sp-comparison" data-lookup-records='{{ ctx.lookup_records | tojson }}'>
@@ -111,11 +89,9 @@
         <circle cx="2.5" cy="11.5" r="1.25"></circle><circle cx="7.5" cy="11.5" r="1.25"></circle>
       </svg>
     </span>
-
     <span class="sp-distance-tag {{ 'is-far' if ctx.distance_far else '' }}" title="Great-circle distance between Record A and Record B">
       {{ ctx.distance_label }}{% if ctx.distance_m >= 1 %} apart{% endif %}
     </span>
-
     {% if ctx.user_vote and not on_review_page %}
     <span class="sp-prior-tag">Previously labeled: {{ ctx.user_vote.label }}</span>
     {% endif %}
@@ -127,10 +103,7 @@
       <button type="button" class="sp-layout-btn" data-layout-mode="vertical" aria-pressed="false" title="Vertical two-column A/B table">Vertical</button>
     </div>
     <button type="button" class="sp-float-btn" data-float-toggle aria-pressed="false" title="Float comparison panel over fullscreen map">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="3" y="3" width="18" height="18" rx="2"></rect>
-        <rect x="10" y="10" width="8" height="8" rx="1" fill="currentColor" fill-opacity="0.2"></rect>
-      </svg>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"></rect><rect x="10" y="10" width="8" height="8" rx="1" fill="currentColor" fill-opacity="0.2"></rect></svg>
       <span>Float</span>
     </button>
   </div>
@@ -142,58 +115,23 @@
     <thead>
       <tr>
         <th scope="col">Record</th>
-        <th scope="col" class="{{ 'col-same' if st.name == 'same' else '' }}">Name</th>
-        <th scope="col" class="{{ 'col-same' if st.address == 'same' else '' }}">Address</th>
-        <th scope="col" class="{{ 'col-same' if st.taxonomy == 'same' else '' }}">Taxonomy</th>
-        <th scope="col" class="{{ 'col-same' if st.phone == 'same' else '' }}">Phone</th>
-        <th scope="col" class="{{ 'col-same' if st.website == 'same' else '' }}">Website</th>
-        <th scope="col" class="{{ 'col-same' if st.socials == 'same' else '' }}">Socials</th>
-        <th scope="col" class="{{ 'col-same' if st.email == 'same' else '' }}">Email</th>
-        <th scope="col" class="{{ 'col-same' if st.brand == 'same' else '' }}">Brand</th>
-        <th scope="col">Conf.</th>
-        <th scope="col" class="{{ 'col-same' if st.operating_status == 'same' else '' }}">Status</th>
-        <th scope="col" class="{{ 'col-same' if st.provider == 'same' else '' }}">Provider</th>
+        {% for f in fields %}
+        <th scope="col"{% if not f.no_same and st[f.key] == 'same' %} class="col-same"{% endif %}>{{ f.h }}</th>
+        {% endfor %}
       </tr>
     </thead>
     <tbody>
-      <tr class="sp-row-a" data-pin-hover="A">
-        <th scope="row" class="sp-rec-cell" abbr="Record A" title="Record A (ID: {{ ctx.record_id_a }})">
+      {% for side in sides %}
+      <tr class="{{ side.row_cls }}" data-pin-hover="{{ side.letter }}">
+        <th scope="row" class="sp-rec-cell" abbr="Record {{ side.letter }}" title="Record {{ side.letter }} (ID: {{ side.rec_id }})">
           <div class="sp-rec-cell-inner">
-            <span class="sp-rec-tag sp-rec-tag-a">A</span>
-            {{ lookup_actions('A', '1', ctx.lookup_records.A) }}
+            <span class="sp-rec-tag {{ side.tag_cls }}">{{ side.letter }}</span>
+            {{ lookup_actions(side.letter, side.num, side.lrec) }}
           </div>
         </th>
-        <td data-field="name" data-rec-letter="A" data-rec-num="1" class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_a.name == '—' else '') }}">{{ copy_cell(rec_a.name, 'Copy Record A name') }}</td>
-        <td data-field="address" data-rec-letter="A" data-rec-num="1" class="sp-cell-address {{ 'is-same' if st.address == 'same' else ('is-missing' if rec_a.address == '—' else '') }}">{{ copy_cell(rec_a.address, 'Copy Record A address') }}</td>
-        <td data-field="taxonomy" data-rec-letter="A" data-rec-num="1" class="sp-cell-taxonomy {{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_a.taxonomy == '—' else '') }}">{{ copy_cell(tax_a, 'Copy Record A taxonomy') }}</td>
-        <td data-field="phone" data-rec-letter="A" data-rec-num="1" class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_a.phone == '—' else '') }}">{{ copy_cell(rec_a.phone, 'Copy Record A phone') }}</td>
-        <td data-field="website" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.website == 'same' else ('is-missing' if rec_a.website == '—' else '') }}">{{ url_cell(ctx.websites_a, rec_a.website, 'Copy Record A website') }}</td>
-        <td data-field="socials" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.socials == 'same' else ('is-missing' if rec_a.socials == '—' else '') }}">{{ url_cell(ctx.socials_a, rec_a.socials, 'Copy Record A socials') }}</td>
-        <td data-field="email" data-rec-letter="A" data-rec-num="1" class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_a.email == '—' else '') }}">{{ copy_cell(rec_a.email, 'Copy Record A email') }}</td>
-        <td data-field="brand" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_a.brand == '—' else '') }}">{{ copy_cell(rec_a.brand, 'Copy Record A brand') }}</td>
-        <td data-field="confidence" data-rec-letter="A" data-rec-num="1" class="sp-cell-num {{ 'is-missing' if rec_a.confidence == '—' else '' }}">{{ copy_cell(conf_a, 'Copy Record A confidence') }}</td>
-        <td data-field="operating_status" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_a.operating_status == '—' else '') }}">{{ copy_cell(status_a, 'Copy Record A status') }}</td>
-        <td data-field="provider" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_a.provider == '—' else '') }}" title="ID: {{ ctx.record_id_a }}">{{ copy_cell(rec_a.provider, 'Copy Record A provider') }}</td>
+        {% for f in fields %}{{ attr_td(f, side) }}{% endfor %}
       </tr>
-      <tr class="sp-row-b" data-pin-hover="B">
-        <th scope="row" class="sp-rec-cell" abbr="Record B" title="Record B (ID: {{ ctx.record_id_b }})">
-          <div class="sp-rec-cell-inner">
-            <span class="sp-rec-tag sp-rec-tag-b">B</span>
-            {{ lookup_actions('B', '2', ctx.lookup_records.B) }}
-          </div>
-        </th>
-        <td data-field="name" data-rec-letter="B" data-rec-num="2" class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_b.name == '—' else '') }}">{{ copy_cell(rec_b.name, 'Copy Record B name') }}</td>
-        <td data-field="address" data-rec-letter="B" data-rec-num="2" class="sp-cell-address {{ 'is-same' if st.address == 'same' else ('is-missing' if rec_b.address == '—' else '') }}">{{ copy_cell(rec_b.address, 'Copy Record B address') }}</td>
-        <td data-field="taxonomy" data-rec-letter="B" data-rec-num="2" class="sp-cell-taxonomy {{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_b.taxonomy == '—' else '') }}">{{ copy_cell(tax_b, 'Copy Record B taxonomy') }}</td>
-        <td data-field="phone" data-rec-letter="B" data-rec-num="2" class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_b.phone == '—' else '') }}">{{ copy_cell(rec_b.phone, 'Copy Record B phone') }}</td>
-        <td data-field="website" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.website == 'same' else ('is-missing' if rec_b.website == '—' else '') }}">{{ url_cell(ctx.websites_b, rec_b.website, 'Copy Record B website') }}</td>
-        <td data-field="socials" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.socials == 'same' else ('is-missing' if rec_b.socials == '—' else '') }}">{{ url_cell(ctx.socials_b, rec_b.socials, 'Copy Record B socials') }}</td>
-        <td data-field="email" data-rec-letter="B" data-rec-num="2" class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_b.email == '—' else '') }}">{{ copy_cell(rec_b.email, 'Copy Record B email') }}</td>
-        <td data-field="brand" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_b.brand == '—' else '') }}">{{ copy_cell(rec_b.brand, 'Copy Record B brand') }}</td>
-        <td data-field="confidence" data-rec-letter="B" data-rec-num="2" class="sp-cell-num {{ 'is-missing' if rec_b.confidence == '—' else '' }}">{{ copy_cell(conf_b, 'Copy Record B confidence') }}</td>
-        <td data-field="operating_status" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_b.operating_status == '—' else '') }}">{{ copy_cell(status_b, 'Copy Record B status') }}</td>
-        <td data-field="provider" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_b.provider == '—' else '') }}" title="ID: {{ ctx.record_id_b }}">{{ copy_cell(rec_b.provider, 'Copy Record B provider') }}</td>
-      </tr>
+      {% endfor %}
     </tbody>
   </table>
 </div>
@@ -204,76 +142,24 @@
     <thead>
       <tr>
         <th scope="col">Field</th>
-        <th scope="col" class="sp-vhead-a" abbr="Record A" data-pin-hover="A" title="ID: {{ ctx.record_id_a }}">
+        {% for side in sides %}
+        <th scope="col" class="sp-vhead-{{ side.letter|lower }}" abbr="Record {{ side.letter }}" data-pin-hover="{{ side.letter }}" title="ID: {{ side.rec_id }}">
           <div class="sp-vhead-inner">
-            <span class="sp-vhead-label">Record A</span>
-            {{ lookup_actions('A', '1', ctx.lookup_records.A) }}
+            <span class="sp-vhead-label">Record {{ side.letter }}</span>
+            {{ lookup_actions(side.letter, side.num, side.lrec) }}
           </div>
         </th>
-        <th scope="col" class="sp-vhead-b" abbr="Record B" data-pin-hover="B" title="ID: {{ ctx.record_id_b }}">
-          <div class="sp-vhead-inner">
-            <span class="sp-vhead-label">Record B</span>
-            {{ lookup_actions('B', '2', ctx.lookup_records.B) }}
-          </div>
-        </th>
+        {% endfor %}
       </tr>
     </thead>
     <tbody>
-      <tr class="{{ 'is-both-missing' if st.name == 'both_missing' else '' }}">
-        <th scope="row" class="{{ 'col-same' if st.name == 'same' else '' }}">Name</th>
-        <td data-pin-hover="A" data-field="name" data-rec-letter="A" data-rec-num="1" class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_a.name == '—' else '') }}">{{ copy_cell(rec_a.name, 'Copy Record A name') }}</td>
-        <td data-pin-hover="B" data-field="name" data-rec-letter="B" data-rec-num="2" class="sp-cell-name {{ 'is-same' if st.name == 'same' else ('is-missing' if rec_b.name == '—' else '') }}">{{ copy_cell(rec_b.name, 'Copy Record B name') }}</td>
+      {% for f in fields %}
+      <tr{% if f.dim and st[f.key] == 'both_missing' %} class="is-both-missing"{% endif %}>
+        <th scope="row"{% if not f.no_same and st[f.key] == 'same' %} class="col-same"{% endif %}>{{ f.v }}</th>
+        {{ attr_td(f, sides[0], vertical=true) }}
+        {{ attr_td(f, sides[1], vertical=true) }}
       </tr>
-      <tr class="{{ 'is-both-missing' if st.address == 'both_missing' else '' }}">
-        <th scope="row" class="{{ 'col-same' if st.address == 'same' else '' }}">Address</th>
-        <td data-pin-hover="A" data-field="address" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.address == 'same' else ('is-missing' if rec_a.address == '—' else '') }}">{{ copy_cell(rec_a.address, 'Copy Record A address') }}</td>
-        <td data-pin-hover="B" data-field="address" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.address == 'same' else ('is-missing' if rec_b.address == '—' else '') }}">{{ copy_cell(rec_b.address, 'Copy Record B address') }}</td>
-      </tr>
-      <tr class="{{ 'is-both-missing' if st.taxonomy == 'both_missing' else '' }}">
-        <th scope="row" class="{{ 'col-same' if st.taxonomy == 'same' else '' }}">Taxonomy</th>
-        <td data-pin-hover="A" data-field="taxonomy" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_a.taxonomy == '—' else '') }}">{{ copy_cell(tax_a, 'Copy Record A taxonomy') }}</td>
-        <td data-pin-hover="B" data-field="taxonomy" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.taxonomy == 'same' else ('is-missing' if rec_b.taxonomy == '—' else '') }}">{{ copy_cell(tax_b, 'Copy Record B taxonomy') }}</td>
-      </tr>
-      <tr class="{{ 'is-both-missing' if st.phone == 'both_missing' else '' }}">
-        <th scope="row" class="{{ 'col-same' if st.phone == 'same' else '' }}">Phone</th>
-        <td data-pin-hover="A" data-field="phone" data-rec-letter="A" data-rec-num="1" class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_a.phone == '—' else '') }}">{{ copy_cell(rec_a.phone, 'Copy Record A phone') }}</td>
-        <td data-pin-hover="B" data-field="phone" data-rec-letter="B" data-rec-num="2" class="sp-cell-mono {{ 'is-same' if st.phone == 'same' else ('is-missing' if rec_b.phone == '—' else '') }}">{{ copy_cell(rec_b.phone, 'Copy Record B phone') }}</td>
-      </tr>
-      <tr class="{{ 'is-both-missing' if st.website == 'both_missing' else '' }}">
-        <th scope="row" class="{{ 'col-same' if st.website == 'same' else '' }}">Website</th>
-        <td data-pin-hover="A" data-field="website" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.website == 'same' else ('is-missing' if rec_a.website == '—' else '') }}">{{ url_cell(ctx.websites_a, rec_a.website, 'Copy Record A website') }}</td>
-        <td data-pin-hover="B" data-field="website" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.website == 'same' else ('is-missing' if rec_b.website == '—' else '') }}">{{ url_cell(ctx.websites_b, rec_b.website, 'Copy Record B website') }}</td>
-      </tr>
-      <tr class="{{ 'is-both-missing' if st.socials == 'both_missing' else '' }}">
-        <th scope="row" class="{{ 'col-same' if st.socials == 'same' else '' }}">Socials</th>
-        <td data-pin-hover="A" data-field="socials" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.socials == 'same' else ('is-missing' if rec_a.socials == '—' else '') }}">{{ url_cell(ctx.socials_a, rec_a.socials, 'Copy Record A socials') }}</td>
-        <td data-pin-hover="B" data-field="socials" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.socials == 'same' else ('is-missing' if rec_b.socials == '—' else '') }}">{{ url_cell(ctx.socials_b, rec_b.socials, 'Copy Record B socials') }}</td>
-      </tr>
-      <tr class="{{ 'is-both-missing' if st.email == 'both_missing' else '' }}">
-        <th scope="row" class="{{ 'col-same' if st.email == 'same' else '' }}">Email</th>
-        <td data-pin-hover="A" data-field="email" data-rec-letter="A" data-rec-num="1" class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_a.email == '—' else '') }}">{{ copy_cell(rec_a.email, 'Copy Record A email') }}</td>
-        <td data-pin-hover="B" data-field="email" data-rec-letter="B" data-rec-num="2" class="sp-cell-email {{ 'is-same' if st.email == 'same' else ('is-missing' if rec_b.email == '—' else '') }}">{{ copy_cell(rec_b.email, 'Copy Record B email') }}</td>
-      </tr>
-      <tr class="{{ 'is-both-missing' if st.brand == 'both_missing' else '' }}">
-        <th scope="row" class="{{ 'col-same' if st.brand == 'same' else '' }}">Brand</th>
-        <td data-pin-hover="A" data-field="brand" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_a.brand == '—' else '') }}">{{ copy_cell(rec_a.brand, 'Copy Record A brand') }}</td>
-        <td data-pin-hover="B" data-field="brand" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.brand == 'same' else ('is-missing' if rec_b.brand == '—' else '') }}">{{ copy_cell(rec_b.brand, 'Copy Record B brand') }}</td>
-      </tr>
-      <tr>
-        <th scope="row">Confidence</th>
-        <td data-pin-hover="A" data-field="confidence" data-rec-letter="A" data-rec-num="1" class="sp-cell-num {{ 'is-missing' if rec_a.confidence == '—' else '' }}">{{ copy_cell(conf_a, 'Copy Record A confidence') }}</td>
-        <td data-pin-hover="B" data-field="confidence" data-rec-letter="B" data-rec-num="2" class="sp-cell-num {{ 'is-missing' if rec_b.confidence == '—' else '' }}">{{ copy_cell(conf_b, 'Copy Record B confidence') }}</td>
-      </tr>
-      <tr>
-        <th scope="row" class="{{ 'col-same' if st.operating_status == 'same' else '' }}">Status</th>
-        <td data-pin-hover="A" data-field="operating_status" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_a.operating_status == '—' else '') }}">{{ copy_cell(status_a, 'Copy Record A status') }}</td>
-        <td data-pin-hover="B" data-field="operating_status" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.operating_status == 'same' else ('is-missing' if rec_b.operating_status == '—' else '') }}">{{ copy_cell(status_b, 'Copy Record B status') }}</td>
-      </tr>
-      <tr>
-        <th scope="row" class="{{ 'col-same' if st.provider == 'same' else '' }}">Provider</th>
-        <td data-pin-hover="A" data-field="provider" data-rec-letter="A" data-rec-num="1" class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_a.provider == '—' else '') }}" title="ID: {{ ctx.record_id_a }}">{{ copy_cell(rec_a.provider, 'Copy Record A provider') }}</td>
-        <td data-pin-hover="B" data-field="provider" data-rec-letter="B" data-rec-num="2" class="{{ 'is-same' if st.provider == 'same' else ('is-missing' if rec_b.provider == '—' else '') }}" title="ID: {{ ctx.record_id_b }}">{{ copy_cell(rec_b.provider, 'Copy Record B provider') }}</td>
-      </tr>
+      {% endfor %}
     </tbody>
   </table>
 </div>

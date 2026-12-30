@@ -1,8 +1,8 @@
 /* ==========================================================================
    sameplace — Places UI Controller
-   Copy-button invoker commands, popover fallback, kappa colors,
-   Horizontal / Vertical layout switch, draggable workspace splitter,
-   and URL query-parameter state persistence.
+   URL query-parameter state sync, shared copy tip, popover fallback,
+   highlight/pin settings, customizable lookup buttons + icon/emoji picker,
+   Horizontal/Vertical layout, floating drag/resize, and workspace splitter.
    ========================================================================== */
 
 (function () {
@@ -15,19 +15,67 @@
   const MAX_ACTIONS_PARAM_LEN = 4096;
   const VALID_LAYOUTS = ['horizontal', 'vertical'];
   const URL_STATE_KEYS = [
-    'view',
-    'float',
-    'split',
-    'rect',
-    'style',
-    'thematic',
-    'satellite',
-    'hl',
-    'hl_color',
-    'pin',
-    'actions',
+    'view', 'float', 'split', 'rect', 'style',
+    'thematic', 'satellite', 'hl', 'hl_color', 'pin', 'actions',
   ];
   const DEFAULT_GUIDE_URL = 'https://docs.overturemaps.org/guides/places/labeling-guide/';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  /* ---------- Reusable DOM, Event & Pointer Helpers ---------- */
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === undefined || v === null || v === false) continue;
+        if (k === 'class') node.className = v;
+        else if (k === 'dataset') Object.assign(node.dataset, v);
+        else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+        else if (k === 'disabled' || k === 'selected' || k === 'hidden') node[k] = Boolean(v);
+        else node.setAttribute(k, v === true ? '' : String(v));
+      }
+    }
+    children.flat().forEach((c) => {
+      if (c !== null && c !== undefined && c !== false) node.append(c);
+    });
+    return node;
+  }
+
+  function eventHitsAny(e, ...targets) {
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+    return targets.some((t) => t && (path ? path.includes(t) : t.contains(e.target)));
+  }
+
+  function bindPointerDrag(target, { canStart, onStart, onMove, onEnd, stopPropagation = false }) {
+    let state = null;
+    let moved = false;
+
+    target.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || (canStart && !canStart(e))) return;
+      state = onStart ? onStart(e) : {};
+      moved = false;
+      target.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      if (stopPropagation) e.stopPropagation();
+    });
+
+    target.addEventListener('pointermove', (e) => {
+      if (state && onMove(e, state, moved) !== false) moved = true;
+    });
+
+    const stop = (e) => {
+      if (!state) return;
+      const prev = state;
+      const wasMoved = moved;
+      state = null;
+      moved = false;
+      if (e?.pointerId != null && target.hasPointerCapture(e.pointerId)) {
+        target.releasePointerCapture(e.pointerId);
+      }
+      onEnd?.(e, prev, wasMoved);
+    };
+
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((evt) => target.addEventListener(evt, stop));
+  }
 
   /* ---------- URL Query Param State Sync ---------- */
   function syncStateLinks() {
@@ -39,16 +87,14 @@
   }
 
   const SameplaceState = {
-    getParam(name) {
-      return new URLSearchParams(window.location.search).get(name);
-    },
+    getParam: (name) => new URLSearchParams(window.location.search).get(name),
     setParams(updates) {
       const url = new URL(window.location.href);
-      Object.entries(updates).forEach(([k, v]) => {
-        if (!URL_STATE_KEYS.includes(k)) return;
+      for (const [k, v] of Object.entries(updates)) {
+        if (!URL_STATE_KEYS.includes(k)) continue;
         if (v === null || v === undefined || v === '') url.searchParams.delete(k);
         else url.searchParams.set(k, String(v));
-      });
+      }
       const nextHref = `${url.pathname}${url.search}${url.hash}`;
       if (nextHref !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
         window.history.replaceState(null, '', nextHref);
@@ -68,6 +114,7 @@
   };
   window.SameplaceState = SameplaceState;
 
+  /* ---------- Shared Root Copy Tooltip & Clipboard Invoker ---------- */
   let sharedCopyTip = null;
   let activeCopyButton = null;
   let copyHideTimer = null;
@@ -77,25 +124,17 @@
   let lastCopyAnnouncement = '';
 
   function getSharedCopyTip() {
-    if (sharedCopyTip && sharedCopyTip.isConnected) return sharedCopyTip;
-    const existing = document.getElementById('sp-copy-tip');
-    if (existing) {
-      sharedCopyTip = existing;
-      return sharedCopyTip;
-    }
-    sharedCopyTip = document.createElement('span');
-    sharedCopyTip.id = 'sp-copy-tip';
-    sharedCopyTip.className = 'copy-tip';
-    sharedCopyTip.setAttribute('role', 'status');
-    sharedCopyTip.setAttribute('aria-live', 'polite');
-    document.body.appendChild(sharedCopyTip);
+    if (sharedCopyTip?.isConnected) return sharedCopyTip;
+    sharedCopyTip =
+      document.getElementById('sp-copy-tip') ||
+      document.body.appendChild(el('span', { id: 'sp-copy-tip', class: 'copy-tip', role: 'status', 'aria-live': 'polite' }));
     return sharedCopyTip;
   }
 
   function legacyCopy(text) {
-    const previousFocus = document.activeElement;
-    const field = Object.assign(document.createElement('textarea'), { value: text });
-    field.setAttribute('readonly', '');
+    const prev = document.activeElement;
+    const field = el('textarea', { readonly: '' });
+    field.value = text;
     field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
     document.body.append(field);
     field.select();
@@ -103,7 +142,7 @@
       return document.execCommand('copy');
     } finally {
       field.remove();
-      previousFocus?.focus?.({ preventScroll: true });
+      prev?.focus?.({ preventScroll: true });
     }
   }
 
@@ -115,8 +154,7 @@
     }
     clearTimeout(copyHideTimer);
     clearTimeout(copyClearTimer);
-    copyHideTimer = null;
-    copyClearTimer = null;
+    copyHideTimer = copyClearTimer = null;
     if (activeCopyButton) {
       activeCopyButton.removeAttribute('data-copied');
       activeCopyButton.removeAttribute('data-failed');
@@ -124,35 +162,27 @@
     }
     if (!sharedCopyTip) return;
     sharedCopyTip.classList.remove('is-visible');
-    if (immediate) {
-      sharedCopyTip.textContent = '';
-    } else {
+    if (immediate) sharedCopyTip.textContent = '';
+    else {
       copyClearTimer = setTimeout(() => {
-        if (sharedCopyTip && !sharedCopyTip.classList.contains('is-visible')) {
-          sharedCopyTip.textContent = '';
-        }
+        if (sharedCopyTip && !sharedCopyTip.classList.contains('is-visible')) sharedCopyTip.textContent = '';
       }, 200);
     }
   }
 
   function positionCopyTip(button, tip) {
-    const btnRect = button.getBoundingClientRect();
-    const tipRect = tip.getBoundingClientRect();
-    const gap = 6;
+    const b = button.getBoundingClientRect();
+    const t = tip.getBoundingClientRect();
     const topbar = document.querySelector('.sp-topbar');
-    const panelScroll = button.closest('.sp-panel-scroll');
+    const scroll = button.closest('.sp-panel-scroll');
     const minTop = Math.max(
       8,
       topbar ? Math.ceil(topbar.getBoundingClientRect().bottom) + 4 : 8,
-      panelScroll ? Math.ceil(panelScroll.getBoundingClientRect().top) + 4 : 8
+      scroll ? Math.ceil(scroll.getBoundingClientRect().top) + 4 : 8
     );
-    const topAbove = btnRect.top - tipRect.height - gap;
-    const top =
-      topAbove >= minTop
-        ? topAbove
-        : Math.min(window.innerHeight - tipRect.height - 8, btnRect.bottom + gap);
-    const centeredLeft = btnRect.left + (btnRect.width - tipRect.width) / 2;
-    const left = Math.max(8, Math.min(window.innerWidth - tipRect.width - 8, centeredLeft));
+    const above = b.top - t.height - 6;
+    const top = above >= minTop ? above : Math.min(window.innerHeight - t.height - 8, b.bottom + 6);
+    const left = Math.max(8, Math.min(window.innerWidth - t.width - 8, b.left + (b.width - t.width) / 2));
     tip.style.top = `${Math.round(top)}px`;
     tip.style.left = `${Math.round(left)}px`;
   }
@@ -161,9 +191,9 @@
     dismissCopyTip(true);
     const tip = getSharedCopyTip();
     const gen = copyGeneration;
-    let message = ok ? 'Copied' : 'Copy failed';
-    if (message === lastCopyAnnouncement) message += '\u00A0';
-    lastCopyAnnouncement = message;
+    let msg = ok ? 'Copied' : 'Copy failed';
+    if (msg === lastCopyAnnouncement) msg += '\u00A0';
+    lastCopyAnnouncement = msg;
     tip.textContent = '';
     void button.offsetWidth;
     button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
@@ -171,7 +201,7 @@
     copyRafId = requestAnimationFrame(() => {
       copyRafId = null;
       if (gen !== copyGeneration || activeCopyButton !== button) return;
-      tip.textContent = message;
+      tip.textContent = msg;
       positionCopyTip(button, tip);
       void tip.offsetWidth;
       tip.classList.add('is-visible');
@@ -183,18 +213,12 @@
     const value = String(text ?? '').trim();
     if (!value) return;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
-      } else if (!legacyCopy(value)) {
-        throw new Error('Copy failed');
-      }
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
+      else if (!legacyCopy(value)) throw new Error('Copy failed');
       reportCopy(button, true);
     } catch {
       try {
-        if (legacyCopy(value)) {
-          reportCopy(button, true);
-          return;
-        }
+        if (legacyCopy(value)) return reportCopy(button, true);
       } catch {
         // ignore
       }
@@ -203,107 +227,78 @@
   }
 
   function runCopyTarget(button, target) {
-    if (!target) return;
-    const text = target.matches('input, textarea') ? target.value : target.innerText.trim();
-    return runCopyText(button, text);
+    if (target) return runCopyText(button, target.matches('input, textarea') ? target.value : target.innerText.trim());
   }
 
   function initCopyButtons() {
     getSharedCopyTip();
-    document.addEventListener('click', (event) => {
-      if (event.defaultPrevented) return;
-      const cellBtn = event.target.closest('button[data-copy-text]');
-      if (cellBtn) {
-        runCopyText(cellBtn, cellBtn.dataset.copyText);
-        return;
-      }
+    document.addEventListener('click', (e) => {
+      if (e.defaultPrevented) return;
+      const cellBtn = e.target.closest('button[data-copy-text]');
+      if (cellBtn) return runCopyText(cellBtn, cellBtn.dataset.copyText);
       if (!('CommandEvent' in window)) {
-        const cmdBtn = event.target.closest('button[command="--copy"]');
-        if (!cmdBtn) return;
-        const target = document.getElementById(cmdBtn.getAttribute('commandfor'));
-        if (target) runCopyTarget(cmdBtn, target);
+        const cmdBtn = e.target.closest('button[command="--copy"]');
+        if (cmdBtn) runCopyTarget(cmdBtn, document.getElementById(cmdBtn.getAttribute('commandfor')));
       }
     });
-
     if ('CommandEvent' in window) {
-      document.addEventListener(
-        'command',
-        (event) => {
-          if (event.command === '--copy') runCopyTarget(event.source, event.target);
-        },
-        true
-      );
+      document.addEventListener('command', (e) => e.command === '--copy' && runCopyTarget(e.source, e.target), true);
     }
     const dismissNow = () => dismissCopyTip(true);
     document.addEventListener('scroll', dismissNow, true);
     window.addEventListener('resize', dismissNow);
   }
 
+  /* ---------- Popover & Switch Fallbacks ---------- */
   function getOpenPopover() {
-    if (Object.hasOwn(HTMLElement.prototype, 'popover')) {
-      return document.querySelector('[popover].sp-popover:popover-open');
-    }
-    return document.querySelector('[popover].sp-popover.\\:popover-open');
+    const sel = Object.hasOwn(HTMLElement.prototype, 'popover') ? ':popover-open' : '.\\:popover-open';
+    return document.querySelector(`[popover].sp-popover${sel}`);
   }
 
   function positionPopoverFallback(trigger, target) {
     if (!trigger || !target || window.CSS?.supports?.('position-area', 'block-end')) return;
     const r = trigger.getBoundingClientRect();
-    target.style.top = `${Math.round(r.bottom + 6)}px`;
-    target.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
-    target.style.left = 'auto';
-    target.style.bottom = 'auto';
+    Object.assign(target.style, {
+      top: `${Math.round(r.bottom + 6)}px`,
+      right: `${Math.max(8, Math.round(window.innerWidth - r.right))}px`,
+      left: 'auto',
+      bottom: 'auto',
+    });
   }
 
   function initPopoverFallback() {
-    const hasNativePopover = Object.hasOwn(HTMLElement.prototype, 'popover');
-    const hasAnchorPos = Boolean(window.CSS?.supports?.('position-area', 'block-end'));
-    const pairs = [];
-    document.querySelectorAll('[popovertarget]').forEach((trigger) => {
-      const target = document.getElementById(trigger.getAttribute('popovertarget'));
-      if (target) pairs.push({ trigger, target });
-    });
+    const hasNative = Object.hasOwn(HTMLElement.prototype, 'popover');
+    const hasAnchor = Boolean(window.CSS?.supports?.('position-area', 'block-end'));
+    const pairs = Array.from(document.querySelectorAll('[popovertarget]'))
+      .map((trigger) => ({ trigger, target: document.getElementById(trigger.getAttribute('popovertarget')) }))
+      .filter((p) => p.target);
     if (!pairs.length) return;
 
-    if (!hasAnchorPos) {
-      const syncOpenPosition = () => {
-        const open = getOpenPopover();
-        if (!open) return;
-        const match = pairs.find((p) => p.target === open);
-        if (match) positionPopoverFallback(match.trigger, match.target);
-      };
-      window.addEventListener('resize', syncOpenPosition);
-      if (hasNativePopover) {
-        pairs.forEach(({ trigger, target }) => {
-          target.addEventListener('beforetoggle', (e) => {
-            if (e.newState === 'open') positionPopoverFallback(trigger, target);
-          });
-        });
+    if (!hasAnchor) {
+      window.addEventListener('resize', () => {
+        const m = pairs.find((p) => p.target === getOpenPopover());
+        if (m) positionPopoverFallback(m.trigger, m.target);
+      });
+      if (hasNative) {
+        pairs.forEach(({ trigger, target }) =>
+          target.addEventListener('beforetoggle', (e) => e.newState === 'open' && positionPopoverFallback(trigger, target))
+        );
       }
     }
-
-    if (hasNativePopover) return;
+    if (hasNative) return;
 
     pairs.forEach(({ trigger, target }) => {
       trigger.addEventListener('click', () => {
         const willOpen = !target.classList.contains(':popover-open');
-        pairs.forEach((p) => {
-          if (p.target !== target) p.target.classList.remove(':popover-open');
-        });
+        pairs.forEach((p) => p.target !== target && p.target.classList.remove(':popover-open'));
         target.classList.toggle(':popover-open', willOpen);
         if (willOpen) positionPopoverFallback(trigger, target);
       });
     });
 
     document.addEventListener('click', (e) => {
-      const path = typeof e.composedPath === 'function' ? e.composedPath() : null;
       pairs.forEach(({ trigger, target }) => {
-        const inside = path
-          ? path.includes(target) || path.includes(trigger)
-          : target.contains(e.target) || trigger.contains(e.target);
-        if (!inside) {
-          target.classList.remove(':popover-open');
-        }
+        if (!eventHitsAny(e, target, trigger)) target.classList.remove(':popover-open');
       });
     });
 
@@ -323,12 +318,7 @@
     }
   }
 
-  function computeMatchInk(hex) {
-    return typeof window.__sameplaceMatchInk === 'function'
-      ? window.__sameplaceMatchInk(hex)
-      : DEFAULT_MATCH_INK;
-  }
-
+  /* ---------- Highlight Matching Fields & Pinned Leaderboard ---------- */
   function initHighlightMatches() {
     const root = document.documentElement;
     const toggle = document.getElementById('sp-setting-highlight-matches');
@@ -339,66 +329,50 @@
     applySwitchFallback(toggle);
 
     let enabled = SameplaceState.getParam('hl') !== '0';
-    let color = DEFAULT_MATCH_COLOR;
     const rawColor = (SameplaceState.getParam('hl_color') || '').trim().toLowerCase();
-    if (/^[0-9a-f]{6}$/.test(rawColor)) {
-      color = `#${rawColor}`;
-    }
+    let color = /^[0-9a-f]{6}$/.test(rawColor) ? `#${rawColor}` : DEFAULT_MATCH_COLOR;
 
-    function syncControls() {
-      const isDefault = color === DEFAULT_MATCH_COLOR;
+    const syncControls = () => {
       if (toggle) toggle.checked = enabled;
       if (colorInput) {
         colorInput.value = color;
         colorInput.disabled = !enabled;
       }
       if (colorHex) colorHex.textContent = color;
-      if (resetBtn) resetBtn.disabled = !enabled || isDefault;
-      if (colorRow) colorRow.classList.toggle('is-disabled', !enabled);
-    }
+      if (resetBtn) resetBtn.disabled = !enabled || color === DEFAULT_MATCH_COLOR;
+      colorRow?.classList.toggle('is-disabled', !enabled);
+    };
 
-    function applyColor(nextColor, persist) {
+    const applyColor = (nextColor, persist) => {
       if (!/^#[0-9a-f]{6}$/i.test(nextColor)) return;
       color = nextColor.toLowerCase();
       if (color === DEFAULT_MATCH_COLOR) {
         root.style.removeProperty('--sp-same-color');
         root.style.removeProperty('--sp-same-ink');
       } else {
+        const ink = typeof window.__sameplaceMatchInk === 'function' ? window.__sameplaceMatchInk(color) : DEFAULT_MATCH_INK;
         root.style.setProperty('--sp-same-color', color);
-        root.style.setProperty('--sp-same-ink', computeMatchInk(color));
+        root.style.setProperty('--sp-same-ink', ink);
       }
-      if (persist) {
-        SameplaceState.setParams({
-          hl_color: color === DEFAULT_MATCH_COLOR ? null : color.slice(1),
-        });
-      }
+      if (persist) SameplaceState.setParams({ hl_color: color === DEFAULT_MATCH_COLOR ? null : color.slice(1) });
       syncControls();
-    }
+    };
 
-    function applyToggle(nextEnabled, persist) {
+    const applyToggle = (nextEnabled, persist) => {
       enabled = Boolean(nextEnabled);
       if (enabled) delete root.dataset.highlightMatches;
       else root.dataset.highlightMatches = 'off';
-      if (persist) {
-        SameplaceState.setParams({ hl: enabled ? null : '0' });
-      }
+      if (persist) SameplaceState.setParams({ hl: enabled ? null : '0' });
       syncControls();
-    }
+    };
 
     applyColor(color, false);
     applyToggle(enabled, false);
     if (toggle) {
-      if (SameplaceState.getParam('hl') !== null && enabled) {
-        SameplaceState.setParams({ hl: null });
-      }
+      if (SameplaceState.getParam('hl') !== null && enabled) SameplaceState.setParams({ hl: null });
       if (SameplaceState.getParam('hl_color') !== null) {
-        SameplaceState.setParams({
-          hl_color: color === DEFAULT_MATCH_COLOR ? null : color.slice(1),
-        });
+        SameplaceState.setParams({ hl_color: color === DEFAULT_MATCH_COLOR ? null : color.slice(1) });
       }
-    }
-
-    if (toggle) {
       toggle.addEventListener('change', () => applyToggle(toggle.checked, true));
     }
     if (colorInput) {
@@ -406,312 +380,101 @@
       colorInput.addEventListener('input', onColor);
       colorInput.addEventListener('change', onColor);
     }
-    if (resetBtn) {
-      resetBtn.addEventListener('click', () => applyColor(DEFAULT_MATCH_COLOR, true));
-    }
+    resetBtn?.addEventListener('click', () => applyColor(DEFAULT_MATCH_COLOR, true));
   }
 
   function initPinLeaderboard() {
     const root = document.documentElement;
     const toggle = document.getElementById('sp-setting-pin-leaderboard');
-    const unpinBtn = document.getElementById('sp-unpin-leaderboard');
     applySwitchFallback(toggle);
 
-    let pinned = SameplaceState.getParam('pin') === '1';
-
-    function apply(nextPinned, persist) {
-      pinned = Boolean(nextPinned);
+    const apply = (nextPinned, persist) => {
+      const pinned = Boolean(nextPinned);
       if (pinned) root.dataset.pinLeaderboard = 'on';
       else delete root.dataset.pinLeaderboard;
       if (toggle) toggle.checked = pinned;
-      if (persist) {
-        SameplaceState.setParams({ pin: pinned ? '1' : null });
-      }
-    }
+      if (persist) SameplaceState.setParams({ pin: pinned ? '1' : null });
+    };
 
-    apply(pinned, false);
-    if (toggle && SameplaceState.getParam('pin') !== null && !pinned) {
-      SameplaceState.setParams({ pin: null });
-    }
-    if (toggle) {
-      toggle.addEventListener('change', () => apply(toggle.checked, true));
-    }
-    if (unpinBtn) {
-      unpinBtn.addEventListener('click', () => apply(false, true));
-    }
+    const initial = SameplaceState.getParam('pin') === '1';
+    apply(initial, false);
+    if (toggle && SameplaceState.getParam('pin') !== null && !initial) SameplaceState.setParams({ pin: null });
+    toggle?.addEventListener('change', () => apply(toggle.checked, true));
+    document.getElementById('sp-unpin-leaderboard')?.addEventListener('click', () => apply(false, true));
   }
 
-  /* ---------- User-Definable Lookup Buttons ---------- */
-  const SVG_NS = 'http://www.w3.org/2000/svg';
+  /* ---------- User-Definable Lookup Buttons & Icon/Emoji Picker ---------- */
+  // Compact 24x24 stroke icons: [displayName, ...svgPathData]
   const LOOKUP_ICONS = {
-    pin: {
-      name: 'Map pin',
-      shapes: [
-        ['path', { d: 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z' }],
-        ['circle', { cx: '12', cy: '10', r: '3' }],
-      ],
-    },
-    map: {
-      name: 'Map',
-      shapes: [
-        ['polygon', { points: '3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6' }],
-        ['line', { x1: '9', y1: '3', x2: '9', y2: '18' }],
-        ['line', { x1: '15', y1: '6', x2: '15', y2: '21' }],
-      ],
-    },
-    search: {
-      name: 'Search',
-      shapes: [
-        ['circle', { cx: '11', cy: '11', r: '7' }],
-        ['line', { x1: '21', y1: '21', x2: '16.65', y2: '16.65' }],
-      ],
-    },
-    streetview: {
-      name: 'Street View',
-      shapes: [
-        ['circle', { cx: '12', cy: '5', r: '2.5' }],
-        ['path', { d: 'M9 17v-5a3 3 0 0 1 6 0v5' }],
-        ['path', { d: 'M5 19.5c2 1.2 4.5 1.8 7 1.8s5-.6 7-1.8' }],
-      ],
-    },
-    translate: {
-      name: 'Translate',
-      shapes: [
-        ['path', { d: 'M5 8l6 6' }],
-        ['path', { d: 'M4 14l6-6 2-3' }],
-        ['path', { d: 'M2 5h12' }],
-        ['path', { d: 'M7 2h1' }],
-        ['path', { d: 'M22 22l-5-10-5 10' }],
-        ['path', { d: 'M14 18h6' }],
-      ],
-    },
-    globe: {
-      name: 'Globe',
-      shapes: [
-        ['circle', { cx: '12', cy: '12', r: '9' }],
-        ['line', { x1: '3', y1: '12', x2: '21', y2: '12' }],
-        ['path', { d: 'M12 3a13.5 13.5 0 0 1 0 18a13.5 13.5 0 0 1 0-18z' }],
-      ],
-    },
-    compass: {
-      name: 'Compass',
-      shapes: [
-        ['circle', { cx: '12', cy: '12', r: '9' }],
-        ['polygon', { points: '16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8' }],
-      ],
-    },
-    link: {
-      name: 'Link',
-      shapes: [
-        ['path', { d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' }],
-        ['path', { d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' }],
-      ],
-    },
-    building: {
-      name: 'Building',
-      shapes: [
-        ['rect', { x: '4', y: '3', width: '16', height: '18', rx: '2' }],
-        ['path', { d: 'M9 21v-4h6v4' }],
-        ['path', { d: 'M8 7h2M14 7h2M8 11h2M14 11h2' }],
-      ],
-    },
-    store: {
-      name: 'Store',
-      shapes: [
-        ['path', { d: 'M3 9l2-5h14l2 5' }],
-        ['path', { d: 'M4 9v11h16V9' }],
-        ['path', { d: 'M9 20v-6h6v6' }],
-      ],
-    },
-    coffee: {
-      name: 'Cafe',
-      shapes: [
-        ['path', { d: 'M17 8h1a4 4 0 0 1 0 8h-1' }],
-        ['path', { d: 'M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z' }],
-        ['line', { x1: '6', y1: '2', x2: '6', y2: '5' }],
-        ['line', { x1: '10', y1: '2', x2: '10', y2: '5' }],
-      ],
-    },
-    car: {
-      name: 'Car',
-      shapes: [
-        ['path', { d: 'M5 11l2-5h10l2 5' }],
-        ['rect', { x: '3', y: '11', width: '18', height: '6', rx: '2' }],
-        ['circle', { cx: '7.5', cy: '17', r: '1.5' }],
-        ['circle', { cx: '16.5', cy: '17', r: '1.5' }],
-      ],
-    },
-    phone: {
-      name: 'Phone',
-      shapes: [
-        ['path', { d: 'M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z' }],
-      ],
-    },
-    mail: {
-      name: 'Mail',
-      shapes: [
-        ['rect', { x: '3', y: '5', width: '18', height: '14', rx: '2' }],
-        ['polyline', { points: '3 7 12 13 21 7' }],
-      ],
-    },
-    camera: {
-      name: 'Camera',
-      shapes: [
-        ['path', { d: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z' }],
-        ['circle', { cx: '12', cy: '13', r: '4' }],
-      ],
-    },
-    eye: {
-      name: 'View',
-      shapes: [
-        ['path', { d: 'M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z' }],
-        ['circle', { cx: '12', cy: '12', r: '3' }],
-      ],
-    },
-    bookmark: {
-      name: 'Bookmark',
-      shapes: [
-        ['path', { d: 'M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z' }],
-      ],
-    },
-    star: {
-      name: 'Star',
-      shapes: [
-        ['polygon', { points: '12 2 15.1 8.3 22 9.3 17 14.1 18.2 21 12 17.8 5.8 21 7 14.1 2 9.3 8.9 8.3 12 2' }],
-      ],
-    },
-    info: {
-      name: 'Info',
-      shapes: [
-        ['circle', { cx: '12', cy: '12', r: '9' }],
-        ['line', { x1: '12', y1: '16', x2: '12', y2: '12' }],
-        ['line', { x1: '12', y1: '8', x2: '12.01', y2: '8' }],
-      ],
-    },
-    flag: {
-      name: 'Flag',
-      shapes: [
-        ['path', { d: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z' }],
-        ['line', { x1: '4', y1: '22', x2: '4', y2: '15' }],
-      ],
-    },
+    pin: ['Map pin', 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z', 'M12 7a3 3 0 1 0 0 6a3 3 0 1 0 0-6z'],
+    map: ['Map', 'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6z', 'M9 3v15M15 6v15'],
+    search: ['Search', 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z', 'M21 21l-4.35-4.35'],
+    streetview: ['Street View', 'M12 2.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5z', 'M9 17v-5a3 3 0 0 1 6 0v5', 'M5 19.5c2 1.2 4.5 1.8 7 1.8s5-.6 7-1.8'],
+    translate: ['Translate', 'M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6'],
+    globe: ['Globe', 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z', 'M3 12h18', 'M12 3a13.5 13.5 0 0 1 0 18a13.5 13.5 0 0 1 0-18z'],
+    compass: ['Compass', 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z', 'M16.2 7.8L14.1 14.1 7.8 16.2 9.9 9.9z'],
+    link: ['Link', 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71', 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'],
+    building: ['Building', 'M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M9 21v-4h6v4', 'M8 7h2M14 7h2M8 11h2M14 11h2'],
+    store: ['Store', 'M3 9l2-5h14l2 5', 'M4 9v11h16V9', 'M9 20v-6h6v6'],
+    coffee: ['Cafe', 'M17 8h1a4 4 0 0 1 0 8h-1', 'M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V8z', 'M6 2v3M10 2v3'],
+    car: ['Car', 'M5 11l2-5h10l2 5', 'M5 11h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2z', 'M7.5 15.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z', 'M16.5 15.5a1.5 1.5 0 1 0 0 3a1.5 1.5 0 1 0 0-3z'],
+    phone: ['Phone', 'M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z'],
+    mail: ['Mail', 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M3 7l9 6 9-6'],
+    camera: ['Camera', 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z', 'M12 9a4 4 0 1 0 0 8a4 4 0 1 0 0-8z'],
+    eye: ['View', 'M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z', 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6z'],
+    bookmark: ['Bookmark', 'M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z'],
+    star: ['Star', 'M12 2l3.1 6.3 6.9 1-5 4.8 1.2 6.9-6.2-3.2-6.2 3.2 1.2-6.9-5-4.8 6.9-1z'],
+    info: ['Info', 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z', 'M12 16v-4M12 8h.01'],
+    flag: ['Flag', 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z', 'M4 22v-7'],
   };
 
+  // Curated emojis: [groupTitle, 'emoji keyword1 keyword2', ...]
   const LOOKUP_EMOJI_GROUPS = [
-    {
-      group: 'Maps & Places',
-      items: [
-        ['🗺️', 'map world atlas'], ['📍', 'pin location place'], ['📌', 'pushpin pin marker'],
-        ['🧭', 'compass navigate direction'], ['🌍', 'earth globe europe africa'], ['🌎', 'earth globe americas'],
-        ['🌏', 'earth globe asia'], ['🛰️', 'satellite imagery'], ['🏔️', 'mountain nature'],
-        ['🏖️', 'beach coast'], ['🏞️', 'park landscape'], ['🏙️', 'city skyline'],
-        ['🏠', 'house home address'], ['🏢', 'office building'],
-      ],
-    },
-    {
-      group: 'Search & Tools',
-      items: [
-        ['🔍', 'search find magnifying glass'], ['🔎', 'search lookup zoom'], ['🌐', 'web globe internet'],
-        ['🔗', 'link url chain'], ['📋', 'clipboard notes list'], ['🏷️', 'tag label category'],
-        ['📖', 'book guide docs'], ['📚', 'books reference wiki'], ['📰', 'news article press'],
-        ['💻', 'computer web'], ['📱', 'mobile phone app'], ['☎️', 'phone call telephone'],
-        ['📧', 'email mail'], ['🛠️', 'tools settings'],
-      ],
-    },
-    {
-      group: 'Streets & Transit',
-      items: [
-        ['🚶', 'walk street view person'], ['🚗', 'car drive road'], ['🚕', 'taxi cab'],
-        ['🚌', 'bus transit'], ['🚆', 'train station rail'], ['🚲', 'bike bicycle'],
-        ['⛽', 'gas fuel station'], ['🔌', 'ev electric charger'], ['🅿️', 'parking lot'],
-        ['✈️', 'airport flight'], ['🚢', 'ferry port ship'], ['🚦', 'traffic light'],
-        ['🛣️', 'highway road'], ['🚧', 'construction closed'],
-      ],
-    },
-    {
-      group: 'Food & Shops',
-      items: [
-        ['☕', 'coffee cafe drink'], ['🍽️', 'restaurant dining food'], ['🍕', 'pizza food'],
-        ['🍔', 'burger fast food'], ['🥐', 'bakery pastry bread'], ['🍺', 'bar pub beer'],
-        ['🍷', 'wine restaurant'], ['🛒', 'grocery supermarket cart'], ['🛍️', 'shopping retail'],
-        ['🏪', 'convenience store shop'], ['🏬', 'mall department store'], ['🏨', 'hotel lodging'],
-        ['🏥', 'hospital clinic medical'], ['💊', 'pharmacy drugstore'], ['🏦', 'bank atm finance'],
-        ['📮', 'post office mail'],
-      ],
-    },
-    {
-      group: 'Languages & Flags',
-      items: [
-        ['🗣️', 'translate speak language'], ['💬', 'chat translate text'], ['🔤', 'letters abc translate'],
-        ['🇺🇸', 'usa us flag english'], ['🇬🇧', 'uk gb flag english'], ['🇩🇪', 'germany de flag german'],
-        ['🇫🇷', 'france fr flag french'], ['🇪🇸', 'spain es flag spanish'], ['🇮🇹', 'italy it flag italian'],
-        ['🇯🇵', 'japan jp flag japanese'], ['🇰🇷', 'korea kr flag korean'], ['🇨🇳', 'china cn flag chinese'],
-        ['🇧🇷', 'brazil br flag portuguese'], ['🇪🇺', 'europe eu flag'],
-      ],
-    },
-    {
-      group: 'Symbols',
-      items: [
-        ['⭐', 'star favorite rating'], ['❤️', 'heart like'], ['✅', 'check match verified'],
-        ['❓', 'question unsure help'], ['❗', 'alert important warning'], ['💡', 'idea tip'],
-        ['👁️', 'eye view inspect'], ['📸', 'camera photo street'], ['🔖', 'bookmark save'],
-        ['🚩', 'flag mark report'], ['🎯', 'target focus center'], ['⚡', 'fast quick bolt'],
-      ],
-    },
-  ];
+    ['Maps & Places', '🗺️ map world atlas', '📍 pin location place', '📌 pushpin pin marker', '🧭 compass navigate direction', '🌍 earth globe europe africa', '🌎 earth globe americas', '🌏 earth globe asia', '🛰️ satellite imagery', '🏔️ mountain nature', '🏖️ beach coast', '🏞️ park landscape', '🏙️ city skyline', '🏠 house home address', '🏢 office building'],
+    ['Search & Tools', '🔍 search find magnifying glass', '🔎 search lookup zoom', '🌐 web globe internet', '🔗 link url chain', '📋 clipboard notes list', '🏷️ tag label category', '📖 book guide docs', '📚 books reference wiki', '📰 news article press', '💻 computer web', '📱 mobile phone app', '☎️ phone call telephone', '📧 email mail', '🛠️ tools settings'],
+    ['Streets & Transit', '🚶 walk street view person', '🚗 car drive road', '🚕 taxi cab', '🚌 bus transit', '🚆 train station rail', '🚲 bike bicycle', '⛽ gas fuel station', '🔌 ev electric charger', '🅿️ parking lot', '✈️ airport flight', '🚢 ferry port ship', '🚦 traffic light', '🛣️ highway road', '🚧 construction closed'],
+    ['Food & Shops', '☕ coffee cafe drink', '🍽️ restaurant dining food', '🍕 pizza food', '🍔 burger fast food', '🥐 bakery pastry bread', '🍺 bar pub beer', '🍷 wine restaurant', '🛒 grocery supermarket cart', '🛍️ shopping retail', '🏪 convenience store shop', '🏬 mall department store', '🏨 hotel lodging', '🏥 hospital clinic medical', '💊 pharmacy drugstore', '🏦 bank atm finance', '📮 post office mail'],
+    ['Languages & Flags', '🗣️ translate speak language', '💬 chat translate text', '🔤 letters abc translate', '🇺🇸 usa us flag english', '🇬🇧 uk gb flag english', '🇩🇪 germany de flag german', '🇫🇷 france fr flag french', '🇪🇸 spain es flag spanish', '🇮🇹 italy it flag italian', '🇯🇵 japan jp flag japanese', '🇰🇷 korea kr flag korean', '🇨🇳 china cn flag chinese', '🇧🇷 brazil br flag portuguese', '🇪🇺 europe eu flag'],
+    ['Symbols', '⭐ star favorite rating', '❤️ heart like', '✅ check match verified', '❓ question unsure help', '❗ alert important warning', '💡 idea tip', '👁️ eye view inspect', '📸 camera photo street', '🔖 bookmark save', '🚩 flag mark report', '🎯 target focus center', '⚡ fast quick bolt'],
+  ].map(([group, ...entries]) => ({
+    group,
+    items: entries.map((entry) => {
+      const sp = entry.indexOf(' ');
+      return [entry.slice(0, sp), entry.slice(sp + 1)];
+    }),
+  }));
 
   const LOOKUP_PRESET_GROUPS = [
-    {
-      group: 'Maps',
-      items: [
-        { label: 'Google Maps', icon: 'pin', url: 'https://www.google.com/maps/search/?api=1&query={name} {address}' },
-        { label: 'OpenStreetMap', icon: 'map', url: 'https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=18/{lat}/{lon}' },
-        { label: 'Apple Maps', icon: 'pin', url: 'https://maps.apple.com/?ll={lat},{lon}&q={name} {address}' },
-        { label: 'Bing Maps', icon: 'pin', url: 'https://www.bing.com/maps?cp={lat}~{lon}&lvl=18&q={name} {address}' },
-      ],
-    },
-    {
-      group: 'Web search',
-      items: [
-        { label: 'Google Search', icon: 'search', url: 'https://www.google.com/search?q={name} {address}' },
-        { label: 'DuckDuckGo', icon: 'search', url: 'https://duckduckgo.com/?q={name} {address}' },
-        { label: 'Bing Search', icon: 'search', url: 'https://www.bing.com/search?q={name} {address}' },
-        { label: 'Brave Search', icon: 'search', url: 'https://search.brave.com/search?q={name} {address}' },
-        { label: 'Startpage', icon: 'search', url: 'https://www.startpage.com/do/search?q={name} {address}' },
-        { label: 'Qwant', icon: 'search', url: 'https://www.qwant.com/?q={name} {address}' },
-      ],
-    },
-    {
-      group: 'Street imagery',
-      items: [
-        { label: 'Google Street View', icon: 'streetview', url: 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint={lat},{lon}' },
-        { label: 'Mapillary', icon: 'streetview', url: 'https://www.mapillary.com/app/?lat={lat}&lng={lon}&z=18' },
-        { label: 'Panoramax', icon: 'streetview', url: 'https://api.panoramax.xyz/#focus=map&map=18/{lat}/{lon}' },
-      ],
-    },
-    {
-      group: 'Translate',
-      items: [
-        { label: 'Google Translate', icon: 'translate', url: 'https://translate.google.com/?sl=auto&tl=en&text={name}&op=translate' },
-        { label: 'Bing Translator', icon: 'translate', url: 'https://www.bing.com/translator/?from=auto&to=en&text={name}' },
-      ],
-    },
-  ];
+    ['Maps', [
+      ['Google Maps', 'pin', 'https://www.google.com/maps/search/?api=1&query={name} {address}'],
+      ['OpenStreetMap', 'map', 'https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=18/{lat}/{lon}'],
+      ['Apple Maps', 'pin', 'https://maps.apple.com/?ll={lat},{lon}&q={name} {address}'],
+      ['Bing Maps', 'pin', 'https://www.bing.com/maps?cp={lat}~{lon}&lvl=18&q={name} {address}'],
+    ]],
+    ['Web search', [
+      ['Google Search', 'search', 'https://www.google.com/search?q={name} {address}'],
+      ['DuckDuckGo', 'search', 'https://duckduckgo.com/?q={name} {address}'],
+      ['Bing Search', 'search', 'https://www.bing.com/search?q={name} {address}'],
+      ['Brave Search', 'search', 'https://search.brave.com/search?q={name} {address}'],
+      ['Startpage', 'search', 'https://www.startpage.com/do/search?q={name} {address}'],
+      ['Qwant', 'search', 'https://www.qwant.com/?q={name} {address}'],
+    ]],
+    ['Street imagery', [
+      ['Google Street View', 'streetview', 'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint={lat},{lon}'],
+      ['Mapillary', 'streetview', 'https://www.mapillary.com/app/?lat={lat}&lng={lon}&z=18'],
+      ['Panoramax', 'streetview', 'https://api.panoramax.xyz/#focus=map&map=18/{lat}/{lon}'],
+    ]],
+    ['Translate', [
+      ['Google Translate', 'translate', 'https://translate.google.com/?sl=auto&tl=en&text={name}&op=translate'],
+      ['Bing Translator', 'translate', 'https://www.bing.com/translator/?from=auto&to=en&text={name}'],
+    ]],
+  ].map(([group, rows]) => ({ group, items: rows.map(([label, icon, url]) => ({ label, icon, url })) }));
 
   const LOOKUP_PLACEMENTS = [
-    { id: 'record', label: 'Record' },
-    { id: 'name', label: 'Name' },
-    { id: 'address', label: 'Address' },
-    { id: 'taxonomy', label: 'Taxonomy' },
-    { id: 'phone', label: 'Phone' },
-    { id: 'website', label: 'Website' },
-    { id: 'socials', label: 'Socials' },
-    { id: 'email', label: 'Email' },
-    { id: 'brand', label: 'Brand' },
-    { id: 'confidence', label: 'Confidence' },
-    { id: 'operating_status', label: 'Status' },
-    { id: 'provider', label: 'Provider' },
-  ];
+    ['record', 'Record'], ['name', 'Name'], ['address', 'Address'], ['taxonomy', 'Taxonomy'],
+    ['phone', 'Phone'], ['website', 'Website'], ['socials', 'Socials'], ['email', 'Email'],
+    ['brand', 'Brand'], ['confidence', 'Confidence'], ['operating_status', 'Status'], ['provider', 'Provider'],
+  ].map(([id, label]) => ({ id, label }));
   const VALID_LOOKUP_PLACEMENTS = new Set(LOOKUP_PLACEMENTS.map((p) => p.id));
 
   const DEFAULT_LOOKUP_ACTIONS = [
@@ -722,8 +485,7 @@
   ];
 
   const ALLOWED_LOOKUP_PLACEHOLDERS = new Set([
-    'name', 'address', 'taxonomy', 'phone', 'website', 'socials',
-    'email', 'brand', 'lat', 'lon',
+    'name', 'address', 'taxonomy', 'phone', 'website', 'socials', 'email', 'brand', 'lat', 'lon',
   ]);
   const LOOKUP_URL_CHARS_RE = /^https?:\/\/[^\s\u0000-\u001f\u007f]+$/i;
   const LOOKUP_TEMPLATE_DISALLOWED_RE = /[^\S ]|[\u0000-\u001f\u007f]/;
@@ -735,10 +497,10 @@
   function sanitizeGlyph(raw) {
     const trimmed = String(raw || '').trim();
     if (!trimmed) return '';
-    if (glyphSegmenter) {
-      return Array.from(glyphSegmenter.segment(trimmed), (s) => s.segment).slice(0, 2).join('');
-    }
-    return Array.from(trimmed).slice(0, 2).join('');
+    const chars = glyphSegmenter
+      ? Array.from(glyphSegmenter.segment(trimmed), (s) => s.segment)
+      : Array.from(trimmed);
+    return chars.slice(0, 2).join('');
   }
 
   function isSafeHttpUrl(raw) {
@@ -757,17 +519,13 @@
       return { ok: false, error: 'URL template must start with https:// or http:// with no tabs or newlines.' };
     }
     const head = trimmed.replace(/^https?:\/\//i, '').split(/[?#]/, 1)[0];
-    if (head.includes('\\')) {
-      return { ok: false, error: 'Backslashes are not allowed in the URL host or path.' };
-    }
+    if (head.includes('\\')) return { ok: false, error: 'Backslashes are not allowed in the URL host or path.' };
     const authority = head.split('/', 1)[0];
     if (!authority || /[{} "\\]/.test(authority)) {
       return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname (no spaces).' };
     }
-    const tokenMatches = trimmed.matchAll(/\{([^}]*)\}/g);
-    for (const match of tokenMatches) {
-      const key = match[1].toLowerCase();
-      if (!ALLOWED_LOOKUP_PLACEHOLDERS.has(key)) {
+    for (const match of trimmed.matchAll(/\{([^}]*)\}/g)) {
+      if (!ALLOWED_LOOKUP_PLACEHOLDERS.has(match[1].toLowerCase())) {
         return { ok: false, error: `Unknown placeholder {${match[1]}}.` };
       }
     }
@@ -775,35 +533,24 @@
       .replace(/\{([a-z_]+)\}/gi, (_, k) => {
         const key = k.toLowerCase();
         if (key === 'lat' || key === 'lon') return '1.0';
-        if (key === 'website' || key === 'socials') return 'https%3A%2F%2Fexample.com';
-        return 'a%20b';
+        return key === 'website' || key === 'socials' ? 'https%3A%2F%2Fexample.com' : 'a%20b';
       })
       .replace(/ /g, '%20')
       .replace(/"/g, '%22');
-    if (/[{}]/.test(probed)) {
-      return { ok: false, error: 'Unmatched brace in URL template.' };
-    }
-    if (!isSafeHttpUrl(probed)) {
-      return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname.' };
-    }
+    if (/[{}]/.test(probed)) return { ok: false, error: 'Unmatched brace in URL template.' };
+    if (!isSafeHttpUrl(probed)) return { ok: false, error: 'Enter a valid https:// or http:// URL with a fixed hostname.' };
     return { ok: true, url: trimmed };
-  }
-
-  function isValidLookupUrl(raw) {
-    return validateLookupUrl(raw).ok;
   }
 
   function sanitizeAction(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const label = String(raw.label || '').trim().slice(0, 40);
     const url = String(raw.url || '').trim();
-    if (!label || !isValidLookupUrl(url)) return null;
-    const icon = Object.prototype.hasOwnProperty.call(LOOKUP_ICONS, raw.icon) ? raw.icon : 'link';
+    if (!label || !validateLookupUrl(url).ok) return null;
+    const icon = Object.hasOwn(LOOKUP_ICONS, raw.icon) ? raw.icon : 'link';
     const glyph = sanitizeGlyph(raw.glyph);
     const place = VALID_LOOKUP_PLACEMENTS.has(raw.place) ? raw.place : 'record';
-    const out = { label, icon, place, url };
-    if (glyph) out.glyph = glyph;
-    return out;
+    return glyph ? { label, icon, glyph, place, url } : { label, icon, place, url };
   }
 
   function serializeAction(action) {
@@ -814,36 +561,26 @@
     return out;
   }
 
-  function cloneDefaults() {
-    return DEFAULT_LOOKUP_ACTIONS.map((a) => ({ ...a }));
-  }
+  const cloneDefaults = () => DEFAULT_LOOKUP_ACTIONS.map((a) => ({ ...a }));
 
   function isDefaultActionList(actions) {
-    if (actions.length !== DEFAULT_LOOKUP_ACTIONS.length) return false;
-    return actions.every((a, i) => {
-      const d = DEFAULT_LOOKUP_ACTIONS[i];
-      return (
-        a.label === d.label &&
-        a.icon === d.icon &&
-        a.url === d.url &&
-        !a.glyph &&
-        (a.place || 'record') === 'record'
-      );
-    });
+    return (
+      actions.length === DEFAULT_LOOKUP_ACTIONS.length &&
+      actions.every((a, i) => {
+        const d = DEFAULT_LOOKUP_ACTIONS[i];
+        return a.label === d.label && a.icon === d.icon && a.url === d.url && !a.glyph && (a.place || 'record') === 'record';
+      })
+    );
   }
 
   function loadUrlLookupActions() {
     try {
       const raw = SameplaceState.getParam('actions');
-      if (raw === null || raw.length > MAX_ACTIONS_PARAM_LEN) {
-        return { actions: cloneDefaults(), hasCustom: false };
-      }
+      if (raw === null || raw.length > MAX_ACTIONS_PARAM_LEN) return { actions: cloneDefaults(), hasCustom: false };
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return { actions: cloneDefaults(), hasCustom: false };
       const valid = parsed.map(sanitizeAction).filter(Boolean).slice(0, MAX_LOOKUP_ACTIONS);
-      if (parsed.length > 0 && valid.length === 0) {
-        return { actions: cloneDefaults(), hasCustom: false };
-      }
+      if (parsed.length > 0 && !valid.length) return { actions: cloneDefaults(), hasCustom: false };
       return { actions: valid, hasCustom: true };
     } catch {
       return { actions: cloneDefaults(), hasCustom: false };
@@ -851,28 +588,18 @@
   }
 
   function createActionGraphic(action) {
-    if (action.glyph) {
-      const span = document.createElement('span');
-      span.className = 'sp-icon-glyph';
-      span.setAttribute('aria-hidden', 'true');
-      span.textContent = action.glyph;
-      return span;
-    }
-    const spec = LOOKUP_ICONS[action.icon] || LOOKUP_ICONS.link;
+    if (action.glyph) return el('span', { class: 'sp-icon-glyph', 'aria-hidden': 'true' }, action.glyph);
+    const [, ...paths] = LOOKUP_ICONS[action.icon] || LOOKUP_ICONS.link;
     const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('width', '14');
-    svg.setAttribute('height', '14');
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '2');
-    svg.setAttribute('stroke-linecap', 'round');
-    svg.setAttribute('stroke-linejoin', 'round');
-    svg.setAttribute('aria-hidden', 'true');
-    spec.shapes.forEach(([tag, attrs]) => {
-      const node = document.createElementNS(SVG_NS, tag);
-      Object.entries(attrs).forEach(([k, v]) => node.setAttribute(k, v));
-      svg.appendChild(node);
+    for (const [k, v] of Object.entries({
+      width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none',
+      stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round',
+      'stroke-linejoin': 'round', 'aria-hidden': 'true',
+    })) svg.setAttribute(k, v);
+    paths.forEach((d) => {
+      const p = document.createElementNS(SVG_NS, 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
     });
     return svg;
   }
@@ -903,50 +630,40 @@
     const splitIdx = resolved.search(/[?#]/);
     const rawHead = splitIdx === -1 ? resolved : resolved.slice(0, splitIdx);
     const rawTail = splitIdx === -1 ? '' : resolved.slice(splitIdx);
-    const head = rawHead
-      .replace(/ {2,}/g, ' ')
-      .replace(/ +(\/)/g, '$1')
-      .replace(/(\/) +/g, '$1')
-      .trimEnd();
-    const tail = rawTail
-      .replace(/ {2,}/g, ' ')
-      .replace(/ +([?&#=])/g, '$1')
-      .replace(/([?&#=]) +/g, '$1')
-      .trim();
+    const head = rawHead.replace(/ {2,}/g, ' ').replace(/ +(\/)/g, '$1').replace(/(\/) +/g, '$1').trimEnd();
+    const tail = rawTail.replace(/ {2,}/g, ' ').replace(/ +([?&#=])/g, '$1').replace(/([?&#=]) +/g, '$1').trim();
     resolved = `${head}${tail}`.replace(/ /g, '%20').replace(/"/g, '%22');
-    if (!isSafeHttpUrl(resolved)) return null;
-    return resolved;
+    return isSafeHttpUrl(resolved) ? resolved : null;
   }
 
   function initLookupActions() {
-    const listEl = document.getElementById('sp-lookup-list');
-    const resetBtn = document.getElementById('sp-lookup-reset');
-    const form = document.getElementById('sp-lookup-add-form');
-    const presetSel = document.getElementById('sp-lookup-preset');
-    const labelInput = document.getElementById('sp-lookup-label');
-    const placeSel = document.getElementById('sp-lookup-place');
-    const iconBtn = document.getElementById('sp-lookup-icon-btn');
-    const iconPreview = document.getElementById('sp-lookup-icon-preview');
-    const pickerEl = document.getElementById('sp-icon-picker');
-    const tabIcons = document.getElementById('sp-picker-tab-icons');
-    const tabEmoji = document.getElementById('sp-picker-tab-emoji');
-    const panelIcons = document.getElementById('sp-picker-panel-icons');
-    const panelEmoji = document.getElementById('sp-picker-panel-emoji');
-    const iconsGrid = document.getElementById('sp-picker-icons-grid');
-    const emojiInput = document.getElementById('sp-emoji-input');
-    const emojiUseBtn = document.getElementById('sp-emoji-use-btn');
-    const emojiGroupsEl = document.getElementById('sp-picker-emoji-groups');
-    const urlInput = document.getElementById('sp-lookup-url');
-    const errorEl = document.getElementById('sp-lookup-error');
+    const $ = (id) => document.getElementById(id);
+    const listEl = $('sp-lookup-list');
+    const resetBtn = $('sp-lookup-reset');
+    const form = $('sp-lookup-add-form');
+    const presetSel = $('sp-lookup-preset');
+    const labelInput = $('sp-lookup-label');
+    const placeSel = $('sp-lookup-place');
+    const iconBtn = $('sp-lookup-icon-btn');
+    const iconPreview = $('sp-lookup-icon-preview');
+    const pickerEl = $('sp-icon-picker');
+    const tabIcons = $('sp-picker-tab-icons');
+    const tabEmoji = $('sp-picker-tab-emoji');
+    const panelIcons = $('sp-picker-panel-icons');
+    const panelEmoji = $('sp-picker-panel-emoji');
+    const iconsGrid = $('sp-picker-icons-grid');
+    const emojiInput = $('sp-emoji-input');
+    const emojiUseBtn = $('sp-emoji-use-btn');
+    const emojiGroupsEl = $('sp-picker-emoji-groups');
+    const urlInput = $('sp-lookup-url');
+    const errorEl = $('sp-lookup-error');
     const compRoot = document.querySelector('.sp-comparison[data-lookup-records]');
 
     let records = null;
-    if (compRoot) {
-      try {
-        records = JSON.parse(compRoot.dataset.lookupRecords || '{}');
-      } catch {
-        records = null;
-      }
+    try {
+      if (compRoot) records = JSON.parse(compRoot.dataset.lookupRecords || '{}');
+    } catch {
+      records = null;
     }
 
     const loaded = loadUrlLookupActions();
@@ -954,144 +671,107 @@
     let selectedIcon = 'link';
     let selectedGlyph = '';
 
-    function showError(msg, badInput) {
-      if (labelInput) labelInput.removeAttribute('aria-invalid');
-      if (urlInput) urlInput.removeAttribute('aria-invalid');
+    const showError = (msg, badInput) => {
+      labelInput?.removeAttribute('aria-invalid');
+      urlInput?.removeAttribute('aria-invalid');
       if (!errorEl) return;
-      if (msg) {
-        errorEl.textContent = msg;
-        errorEl.hidden = false;
-        if (badInput) badInput.setAttribute('aria-invalid', 'true');
-      } else {
-        errorEl.textContent = '';
-        errorEl.hidden = true;
-      }
-    }
+      errorEl.textContent = msg || '';
+      errorEl.hidden = !msg;
+      if (msg && badInput) badInput.setAttribute('aria-invalid', 'true');
+    };
 
-    function syncIconPreview() {
-      if (iconPreview) {
-        iconPreview.textContent = '';
-        iconPreview.appendChild(createActionGraphic({ icon: selectedIcon, glyph: selectedGlyph }));
-      }
-      if (iconsGrid) {
-        iconsGrid.querySelectorAll('.sp-picker-item').forEach((btn) => {
-          btn.setAttribute('aria-pressed', String(!selectedGlyph && btn.dataset.iconKey === selectedIcon));
-        });
-      }
-      if (emojiGroupsEl) {
-        emojiGroupsEl.querySelectorAll('.sp-picker-item').forEach((btn) => {
-          btn.setAttribute('aria-pressed', String(Boolean(selectedGlyph) && btn.dataset.emoji === selectedGlyph));
-        });
-      }
-    }
+    const syncIconPreview = () => {
+      iconPreview?.replaceChildren(createActionGraphic({ icon: selectedIcon, glyph: selectedGlyph }));
+      iconsGrid?.querySelectorAll('.sp-picker-item').forEach((b) =>
+        b.setAttribute('aria-pressed', String(!selectedGlyph && b.dataset.iconKey === selectedIcon))
+      );
+      emojiGroupsEl?.querySelectorAll('.sp-picker-item').forEach((b) =>
+        b.setAttribute('aria-pressed', String(Boolean(selectedGlyph) && b.dataset.emoji === selectedGlyph))
+      );
+    };
 
-    function closePicker(restoreFocus) {
+    const closePicker = (restoreFocus) => {
       if (!pickerEl || pickerEl.hidden) return;
       pickerEl.hidden = true;
       iconBtn?.setAttribute('aria-expanded', 'false');
       if (restoreFocus) iconBtn?.focus({ preventScroll: true });
-    }
+    };
 
-    function selectPickerTab(tab) {
+    const pickEmoji = (glyph) => {
+      selectedGlyph = sanitizeGlyph(glyph);
+      syncIconPreview();
+      closePicker(true);
+    };
+
+    const selectPickerTab = (tab) => {
       const isEmoji = tab === 'emoji';
-      if (tabIcons) {
-        tabIcons.setAttribute('aria-selected', String(!isEmoji));
-        tabIcons.tabIndex = isEmoji ? -1 : 0;
-      }
-      if (tabEmoji) {
-        tabEmoji.setAttribute('aria-selected', String(isEmoji));
-        tabEmoji.tabIndex = isEmoji ? 0 : -1;
-      }
+      [[tabIcons, !isEmoji], [tabEmoji, isEmoji]].forEach(([t, active]) => {
+        if (!t) return;
+        t.setAttribute('aria-selected', String(active));
+        t.tabIndex = active ? 0 : -1;
+      });
       if (panelIcons) panelIcons.hidden = isEmoji;
       if (panelEmoji) panelEmoji.hidden = !isEmoji;
       if (isEmoji) {
         emojiInput?.focus({ preventScroll: true });
         pickerEl?.scrollIntoView({ block: 'nearest' });
       }
-    }
+    };
 
     function renderEmojiGrid(query) {
       if (!emojiGroupsEl) return;
       const raw = String(query || '').trim();
       const q = raw.toLowerCase();
-      emojiGroupsEl.textContent = '';
-      let totalMatches = 0;
+      let total = 0;
 
-      LOOKUP_EMOJI_GROUPS.forEach(({ group, items }) => {
-        const matched = q
-          ? items.filter(([em, kw]) => em.includes(raw) || kw.includes(q))
-          : items;
-        if (!matched.length) return;
-        totalMatches += matched.length;
-
-        const section = document.createElement('div');
-        const heading = document.createElement('div');
-        heading.className = 'sp-emoji-group-title';
-        heading.textContent = group;
-
-        const grid = document.createElement('div');
-        grid.className = 'sp-picker-grid';
-        matched.forEach(([em, kw]) => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'sp-picker-item';
-          btn.dataset.emoji = em;
-          btn.textContent = em;
-          btn.title = kw.split(' ')[0];
-          btn.setAttribute('aria-label', `Select ${kw.split(' ')[0]} emoji`);
-          btn.setAttribute('aria-pressed', String(selectedGlyph === em));
-          btn.addEventListener('click', () => {
-            selectedGlyph = sanitizeGlyph(em);
-            syncIconPreview();
-            closePicker(true);
-          });
-          grid.appendChild(btn);
-        });
-
-        section.append(heading, grid);
-        emojiGroupsEl.appendChild(section);
+      const sections = LOOKUP_EMOJI_GROUPS.flatMap(({ group, items }) => {
+        const matched = q ? items.filter(([em, kw]) => em.includes(raw) || kw.includes(q)) : items;
+        if (!matched.length) return [];
+        total += matched.length;
+        return [
+          el('div', null,
+            el('div', { class: 'sp-emoji-group-title' }, group),
+            el('div', { class: 'sp-picker-grid' }, matched.map(([em, kw]) => {
+              const name = kw.split(' ')[0];
+              return el('button', {
+                type: 'button', class: 'sp-picker-item', dataset: { emoji: em },
+                title: name, 'aria-label': `Select ${name} emoji`,
+                'aria-pressed': String(selectedGlyph === em), onclick: () => pickEmoji(em),
+              }, em);
+            }))
+          ),
+        ];
       });
 
-      if (!totalMatches) {
-        const empty = document.createElement('div');
-        empty.className = 'sp-emoji-empty';
-        empty.textContent = 'No matching presets — paste any emoji above to use it.';
-        emojiGroupsEl.appendChild(empty);
-      }
+      if (!total) sections.push(el('div', { class: 'sp-emoji-empty' }, 'No matching presets — paste any emoji above to use it.'));
+      emojiGroupsEl.replaceChildren(...sections);
 
       if (emojiUseBtn) {
         const customGlyph = sanitizeGlyph(raw);
-        const isSymbolOrCustom = Boolean(customGlyph) && (!/^[a-z0-9\s-]+$/i.test(raw) || totalMatches === 0);
-        if (isSymbolOrCustom) {
+        const showUse = Boolean(customGlyph) && (!/^[a-z0-9\s-]+$/i.test(raw) || total === 0);
+        emojiUseBtn.hidden = !showUse;
+        if (showUse) {
           emojiUseBtn.textContent = `Use ${customGlyph}`;
           emojiUseBtn.dataset.customGlyph = customGlyph;
-          emojiUseBtn.hidden = false;
         } else {
-          emojiUseBtn.hidden = true;
           delete emojiUseBtn.dataset.customGlyph;
         }
       }
     }
 
     if (iconsGrid) {
-      iconsGrid.textContent = '';
-      Object.entries(LOOKUP_ICONS).forEach(([key, spec]) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'sp-picker-item';
-        btn.dataset.iconKey = key;
-        btn.title = spec.name;
-        btn.setAttribute('aria-label', spec.name);
-        btn.setAttribute('aria-pressed', String(!selectedGlyph && key === selectedIcon));
-        btn.appendChild(createActionGraphic({ icon: key }));
-        btn.addEventListener('click', () => {
-          selectedIcon = key;
-          selectedGlyph = '';
-          syncIconPreview();
-          closePicker(true);
-        });
-        iconsGrid.appendChild(btn);
-      });
+      iconsGrid.replaceChildren(...Object.entries(LOOKUP_ICONS).map(([key, [name]]) =>
+        el('button', {
+          type: 'button', class: 'sp-picker-item', dataset: { iconKey: key },
+          title: name, 'aria-label': name, 'aria-pressed': String(!selectedGlyph && key === selectedIcon),
+          onclick: () => {
+            selectedIcon = key;
+            selectedGlyph = '';
+            syncIconPreview();
+            closePicker(true);
+          },
+        }, createActionGraphic({ icon: key }))
+      ));
     }
 
     renderEmojiGrid('');
@@ -1113,200 +793,98 @@
       tabs.forEach((tabEl, idx) => {
         tabEl.addEventListener('click', () => selectPickerTab(tabEl === tabEmoji ? 'emoji' : 'icons'));
         tabEl.addEventListener('keydown', (e) => {
-          let next = null;
-          if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
-          else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
-          else if (e.key === 'Home') next = 0;
-          else if (e.key === 'End') next = tabs.length - 1;
-          if (next !== null) {
-            e.preventDefault();
-            const target = tabs[next];
-            selectPickerTab(target === tabEmoji ? 'emoji' : 'icons');
-            target.focus({ preventScroll: true });
-          }
+          const next = { ArrowRight: (idx + 1) % tabs.length, ArrowLeft: (idx - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+          if (next === undefined) return;
+          e.preventDefault();
+          selectPickerTab(tabs[next] === tabEmoji ? 'emoji' : 'icons');
+          tabs[next].focus({ preventScroll: true });
         });
       });
 
-      if (emojiInput) {
-        emojiInput.addEventListener('input', () => renderEmojiGrid(emojiInput.value));
-        emojiInput.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            if (e.isComposing || e.keyCode === 229) return;
-            if (emojiUseBtn && !emojiUseBtn.hidden && emojiUseBtn.dataset.customGlyph) {
-              selectedGlyph = emojiUseBtn.dataset.customGlyph;
-              syncIconPreview();
-              closePicker(true);
-            } else {
-              const firstBtn = emojiGroupsEl?.querySelector('.sp-picker-item');
-              if (firstBtn?.dataset.emoji) {
-                selectedGlyph = sanitizeGlyph(firstBtn.dataset.emoji);
-                syncIconPreview();
-                closePicker(true);
-              }
-            }
-          }
-        });
-      }
-
-      if (emojiUseBtn) {
-        emojiUseBtn.addEventListener('click', () => {
-          const customGlyph = emojiUseBtn.dataset.customGlyph;
-          if (!customGlyph) return;
-          selectedGlyph = customGlyph;
-          syncIconPreview();
-          closePicker(true);
-        });
-      }
-
-      const settingsPopover = document.getElementById('places-settings-popover');
-      if (settingsPopover) {
-        settingsPopover.addEventListener('toggle', (e) => {
-          if (e.newState === 'closed') closePicker(false);
-        });
-      }
-
-      document.addEventListener('click', (e) => {
-        if (pickerEl.hidden) return;
-        const path = typeof e.composedPath === 'function' ? e.composedPath() : null;
-        const inside = path
-          ? path.includes(pickerEl) || path.includes(iconBtn)
-          : pickerEl.contains(e.target) || iconBtn.contains(e.target);
-        if (!inside) closePicker(false);
+      emojiInput?.addEventListener('input', () => renderEmojiGrid(emojiInput.value));
+      emojiInput?.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        if (e.isComposing || e.keyCode === 229) return;
+        const chosen = (!emojiUseBtn?.hidden && emojiUseBtn?.dataset.customGlyph) || emojiGroupsEl?.querySelector('.sp-picker-item')?.dataset.emoji;
+        if (chosen) pickEmoji(chosen);
       });
+      emojiUseBtn?.addEventListener('click', () => emojiUseBtn.dataset.customGlyph && pickEmoji(emojiUseBtn.dataset.customGlyph));
 
+      const settingsPopover = $('places-settings-popover');
+      settingsPopover?.addEventListener('toggle', (e) => e.newState === 'closed' && closePicker(false));
+      document.addEventListener('click', (e) => !pickerEl.hidden && !eventHitsAny(e, pickerEl, iconBtn) && closePicker(false));
       // Capture-phase Escape closes ONLY #sp-icon-picker without dismissing #places-settings-popover
-      document.addEventListener(
-        'keydown',
-        (e) => {
-          if (
-            e.key === 'Escape' &&
-            !pickerEl.hidden &&
-            (!settingsPopover || getOpenPopover() === settingsPopover)
-          ) {
-            e.preventDefault();
-            e.stopPropagation();
-            closePicker(true);
-          }
-        },
-        true
-      );
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !pickerEl.hidden && (!settingsPopover || getOpenPopover() === settingsPopover)) {
+          e.preventDefault();
+          e.stopPropagation();
+          closePicker(true);
+        }
+      }, true);
     }
 
-    function buildActionLink(action, letter, rec) {
+    const buildActionLink = (action, letter, rec) => {
       const href = resolveLookupUrl(action.url, rec);
       if (!href) return null;
-      const a = document.createElement('a');
-      a.className = 'sp-icon-link';
-      a.href = href;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
       const desc = `${action.label} (Record ${letter})`;
-      a.title = desc;
-      a.setAttribute('aria-label', desc);
-      a.appendChild(createActionGraphic(action));
-      return a;
-    }
+      return el('a', { class: 'sp-icon-link', href, target: '_blank', rel: 'noopener noreferrer', title: desc, 'aria-label': desc }, createActionGraphic(action));
+    };
+
+    const groupByPlace = (asIndices) => {
+      const map = new Map();
+      actions.forEach((a, idx) => {
+        const p = a.place || 'record';
+        if (!map.has(p)) map.set(p, []);
+        map.get(p).push(asIndices ? idx : a);
+      });
+      return map;
+    };
 
     function renderRecordActions() {
       if (!records) return;
-      const byPlace = new Map();
-      actions.forEach((action) => {
-        const place = action.place || 'record';
-        if (!byPlace.has(place)) byPlace.set(place, []);
-        byPlace.get(place).push(action);
+      const byPlace = groupByPlace(false);
+      const recList = byPlace.get('record') || [];
+      document.querySelectorAll('.sp-rec-actions[data-rec-letter]').forEach((box) => {
+        const rec = records[box.dataset.recLetter];
+        if (rec) box.replaceChildren(...recList.map((a) => buildActionLink(a, box.dataset.recLetter, rec)).filter(Boolean));
       });
-
-      const recordList = byPlace.get('record') || [];
-      document.querySelectorAll('.sp-rec-actions[data-rec-letter]').forEach((container) => {
-        const letter = container.dataset.recLetter;
-        const rec = records[letter];
-        if (!rec) return;
-        const nodes = recordList.map((action) => buildActionLink(action, letter, rec)).filter(Boolean);
-        container.replaceChildren(...nodes);
-      });
-
       document.querySelectorAll('td[data-field][data-rec-letter]').forEach((td) => {
         const slot = td.querySelector('.sp-cell-actions');
         if (!slot) return;
-        const field = td.dataset.field;
-        const letter = td.dataset.recLetter;
-        const rec = records[letter];
-        const fieldList = byPlace.get(field) || [];
-        if (!rec || !fieldList.length) {
-          slot.replaceChildren();
-          return;
-        }
-        const nodes = fieldList.map((action) => buildActionLink(action, letter, rec)).filter(Boolean);
-        slot.replaceChildren(...nodes);
+        const rec = records[td.dataset.recLetter];
+        const fieldList = byPlace.get(td.dataset.field) || [];
+        slot.replaceChildren(...(rec && fieldList.length ? fieldList.map((a) => buildActionLink(a, td.dataset.recLetter, rec)).filter(Boolean) : []));
       });
     }
 
-    function serializeActionsParam(list) {
-      if (isDefaultActionList(list)) return null;
-      return JSON.stringify(list.map(serializeAction));
-    }
-
-    function persistAndRender() {
+    const serializeActionsParam = (list) => (isDefaultActionList(list) ? null : JSON.stringify(list.map(serializeAction)));
+    const persistAndRender = () => {
       SameplaceState.setParams({ actions: serializeActionsParam(actions) });
       renderSettingsList();
       renderRecordActions();
-    }
-
-    function makeMiniBtn(text, title, ariaLabel, role, disabled, onClick) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sp-mini-btn';
-      btn.dataset.btnRole = role;
-      btn.textContent = text;
-      btn.disabled = disabled;
-      btn.title = title;
-      btn.setAttribute('aria-label', ariaLabel);
-      btn.addEventListener('click', onClick);
-      return btn;
-    }
+    };
 
     function restoreListFocus({ actionIdx = null, place = null, subIdx = 0, preferredRole = 'del' }) {
       if (!listEl) return;
-      let row = null;
-      if (actionIdx !== null) {
-        row = listEl.querySelector(`.sp-lookup-item[data-action-idx="${actionIdx}"]`);
-      }
+      let row = actionIdx !== null ? listEl.querySelector(`.sp-lookup-item[data-action-idx="${actionIdx}"]`) : null;
       if (!row && place) {
-        const groupRows = listEl.querySelectorAll(
-          `.sp-lookup-group[data-lookup-place="${place}"] .sp-lookup-item`
-        );
-        if (groupRows.length) {
-          row = groupRows[Math.max(0, Math.min(groupRows.length - 1, subIdx))];
-        }
+        const rows = listEl.querySelectorAll(`.sp-lookup-group[data-lookup-place="${place}"] .sp-lookup-item`);
+        if (rows.length) row = rows[Math.max(0, Math.min(rows.length - 1, subIdx))];
       }
-      if (!row) {
-        const allRows = listEl.querySelectorAll('.sp-lookup-item');
-        if (allRows.length) row = allRows[0];
-      }
-      if (!row) {
-        (presetSel || resetBtn)?.focus({ preventScroll: true });
-        return;
-      }
-      const roleOrders = {
-        place: ['place', 'up', 'down', 'del'],
-        up: ['up', 'down', 'place', 'del'],
-        down: ['down', 'up', 'place', 'del'],
-        del: ['del', 'up', 'down', 'place'],
-      };
-      const order = roleOrders[preferredRole] || ['up', 'down', 'place', 'del'];
-      for (const role of order) {
-        const candidate = row.querySelector(`[data-btn-role="${role}"]:not(:disabled)`);
-        if (candidate) {
-          candidate.focus({ preventScroll: true });
-          return;
-        }
+      row = row || listEl.querySelector('.sp-lookup-item');
+      if (!row) return (presetSel || resetBtn)?.focus({ preventScroll: true });
+
+      const orders = { place: ['place', 'up', 'down', 'del'], up: ['up', 'down', 'place', 'del'], down: ['down', 'up', 'place', 'del'], del: ['del', 'up', 'down', 'place'] };
+      for (const role of orders[preferredRole] || orders.up) {
+        const target = row.querySelector(`[data-btn-role="${role}"]:not(:disabled)`);
+        if (target) return target.focus({ preventScroll: true });
       }
     }
 
     function commitActionList(candidate, focusTarget) {
-      const nextSerialized = serializeActionsParam(candidate);
-      if (nextSerialized && nextSerialized.length > MAX_ACTIONS_PARAM_LEN) {
+      const serialized = serializeActionsParam(candidate);
+      if (serialized && serialized.length > MAX_ACTIONS_PARAM_LEN) {
         showError(`Lookup buttons exceed URL limit (${MAX_ACTIONS_PARAM_LEN} characters).`);
         return false;
       }
@@ -1317,354 +895,245 @@
       return true;
     }
 
-    function makePlaceSelect(action, idx) {
-      const sel = document.createElement('select');
-      sel.className = 'sp-select sp-lookup-item-place';
-      sel.dataset.btnRole = 'place';
-      sel.setAttribute('aria-label', `Placement for ${action.label}`);
-      sel.title = `Move ${action.label} to another column`;
-      const currentPlace = action.place || 'record';
-      LOOKUP_PLACEMENTS.forEach((p) => {
-        const opt = document.createElement('option');
-        opt.value = p.id;
-        opt.textContent = p.label;
-        opt.selected = p.id === currentPlace;
-        sel.appendChild(opt);
-      });
-      sel.addEventListener('change', () => {
-        const nextPlace = sel.value;
-        if (!VALID_LOOKUP_PLACEMENTS.has(nextPlace) || nextPlace === currentPlace) return;
-        const candidate = actions.filter((_, i) => i !== idx);
-        candidate.push({ ...action, place: nextPlace });
-        if (!commitActionList(candidate, { actionIdx: candidate.length - 1, preferredRole: 'place' })) {
-          sel.value = currentPlace;
-        }
-      });
-      return sel;
+    const getVisibleGroups = () => {
+      const byPlace = groupByPlace(true);
+      return LOOKUP_PLACEMENTS.map((p) => ({ ...p, indices: byPlace.get(p.id) || [] })).filter((g) => g.indices.length > 0);
+    };
+
+    function moveAction(idx, dir) {
+      const visible = getVisibleGroups();
+      const pIdx = visible.findIndex((g) => g.indices.includes(idx));
+      if (pIdx < 0) return;
+      const group = visible[pIdx];
+      const subIdx = group.indices.indexOf(idx);
+      const role = dir < 0 ? 'up' : 'down';
+      const targetSub = subIdx + dir;
+
+      if (targetSub >= 0 && targetSub < group.indices.length) {
+        const otherIdx = group.indices[targetSub];
+        const candidate = actions.slice();
+        [candidate[idx], candidate[otherIdx]] = [candidate[otherIdx], candidate[idx]];
+        return commitActionList(candidate, { actionIdx: otherIdx, preferredRole: role });
+      }
+      const adj = visible[pIdx + dir];
+      if (!adj) return;
+      const anchor = dir < 0 ? adj.indices[adj.indices.length - 1] : adj.indices[0];
+      const insertPos = anchor - (idx < anchor ? 1 : 0) + (dir < 0 ? 1 : 0);
+      const candidate = actions.filter((_, i) => i !== idx);
+      candidate.splice(insertPos, 0, { ...actions[idx], place: adj.id });
+      commitActionList(candidate, { actionIdx: insertPos, preferredRole: role });
     }
 
     function renderSettingsList() {
       if (!listEl) return;
       if (resetBtn) resetBtn.disabled = isDefaultActionList(actions);
-
       if (!actions.length) {
-        const empty = document.createElement('p');
-        empty.className = 'sp-lookup-empty';
-        empty.textContent = 'No external lookup buttons. Add one below or reset defaults.';
-        listEl.replaceChildren(empty);
-        return;
+        return listEl.replaceChildren(el('p', { class: 'sp-lookup-empty' }, 'No external lookup buttons. Add one below or reset defaults.'));
       }
 
-      const indicesByPlace = new Map();
-      actions.forEach((action, idx) => {
-        const place = action.place || 'record';
-        if (!indicesByPlace.has(place)) indicesByPlace.set(place, []);
-        indicesByPlace.get(place).push(idx);
-      });
+      const visible = getVisibleGroups();
+      listEl.replaceChildren(...visible.map(({ id: placeId, label: placeLabel, indices: groupIndices }, pIdx) => {
+        const prevGroup = visible[pIdx - 1] || null;
+        const nextGroup = visible[pIdx + 1] || null;
+        return el('div', { class: 'sp-lookup-group', dataset: { lookupPlace: placeId } },
+          el('h4', { class: 'sp-lookup-group-head' }, placeLabel),
+          el('ul', { class: 'sp-lookup-group-items', 'aria-label': `${placeLabel} lookup buttons` },
+            groupIndices.map((idx, subIdx) => {
+              const action = actions[idx];
+              const currentPlace = action.place || 'record';
+              const upDisabled = pIdx === 0 && subIdx === 0;
+              const upCross = subIdx === 0 && prevGroup;
+              const downDisabled = pIdx === visible.length - 1 && subIdx === groupIndices.length - 1;
+              const downCross = subIdx === groupIndices.length - 1 && nextGroup;
 
-      const visibleGroups = LOOKUP_PLACEMENTS
-        .map((p) => ({ ...p, indices: indicesByPlace.get(p.id) || [] }))
-        .filter((g) => g.indices.length > 0);
+              const placeSelect = el('select', {
+                class: 'sp-select sp-lookup-item-place', dataset: { btnRole: 'place' },
+                'aria-label': `Placement for ${action.label}`, title: `Move ${action.label} to another column`,
+                onchange: (e) => {
+                  const nextPlace = e.target.value;
+                  if (!VALID_LOOKUP_PLACEMENTS.has(nextPlace) || nextPlace === currentPlace) return;
+                  const candidate = actions.filter((_, i) => i !== idx);
+                  candidate.push({ ...action, place: nextPlace });
+                  if (!commitActionList(candidate, { actionIdx: candidate.length - 1, preferredRole: 'place' })) {
+                    e.target.value = currentPlace;
+                  }
+                },
+              }, LOOKUP_PLACEMENTS.map((p) => el('option', { value: p.id, selected: p.id === currentPlace }, p.label)));
 
-      const groups = visibleGroups.map(({ id: placeId, label: placeLabel, indices: groupIndices }, pIdx) => {
-        const prevGroup = pIdx > 0 ? visibleGroups[pIdx - 1] : null;
-        const nextGroup = pIdx < visibleGroups.length - 1 ? visibleGroups[pIdx + 1] : null;
-
-        const groupWrap = document.createElement('div');
-        groupWrap.className = 'sp-lookup-group';
-        groupWrap.dataset.lookupPlace = placeId;
-
-        const heading = document.createElement('h4');
-        heading.className = 'sp-lookup-group-head';
-        heading.textContent = placeLabel;
-
-        const ul = document.createElement('ul');
-        ul.className = 'sp-lookup-group-items';
-        ul.setAttribute('aria-label', `${placeLabel} lookup buttons`);
-
-        groupIndices.forEach((idx, subIdx) => {
-          const action = actions[idx];
-          const li = document.createElement('li');
-          li.className = 'sp-lookup-item';
-          li.dataset.actionIdx = String(idx);
-
-          const iconBox = document.createElement('span');
-          iconBox.className = 'sp-lookup-item-icon';
-          iconBox.appendChild(createActionGraphic(action));
-
-          const info = document.createElement('div');
-          info.className = 'sp-lookup-item-info';
-          const lbl = document.createElement('span');
-          lbl.className = 'sp-lookup-item-label';
-          lbl.textContent = action.label;
-          lbl.title = action.url;
-          info.appendChild(lbl);
-
-          const upDisabled = pIdx === 0 && subIdx === 0;
-          const upCrosses = subIdx === 0 && prevGroup !== null;
-          const upTitle = upCrosses ? `Move up to ${prevGroup.label}` : 'Move up';
-          const upAria = upCrosses
-            ? `Move ${action.label} up to ${prevGroup.label}`
-            : `Move ${action.label} up`;
-
-          const downDisabled = pIdx === visibleGroups.length - 1 && subIdx === groupIndices.length - 1;
-          const downCrosses = subIdx === groupIndices.length - 1 && nextGroup !== null;
-          const downTitle = downCrosses ? `Move down to ${nextGroup.label}` : 'Move down';
-          const downAria = downCrosses
-            ? `Move ${action.label} down to ${nextGroup.label}`
-            : `Move ${action.label} down`;
-
-          const ctrls = document.createElement('div');
-          ctrls.className = 'sp-lookup-item-controls';
-          ctrls.append(
-            makePlaceSelect(action, idx),
-            makeMiniBtn('↑', upTitle, upAria, 'up', upDisabled, () => {
-              if (upDisabled) return;
-              if (subIdx > 0) {
-                const prevIdx = groupIndices[subIdx - 1];
-                const candidate = actions.slice();
-                [candidate[prevIdx], candidate[idx]] = [candidate[idx], candidate[prevIdx]];
-                commitActionList(candidate, { actionIdx: prevIdx, preferredRole: 'up' });
-              } else if (prevGroup) {
-                const anchorOrigIdx = prevGroup.indices[prevGroup.indices.length - 1];
-                const insertPos = anchorOrigIdx - (idx < anchorOrigIdx ? 1 : 0) + 1;
-                const candidate = actions.filter((_, i) => i !== idx);
-                candidate.splice(insertPos, 0, { ...action, place: prevGroup.id });
-                commitActionList(candidate, { actionIdx: insertPos, preferredRole: 'up' });
-              }
-            }),
-            makeMiniBtn('↓', downTitle, downAria, 'down', downDisabled, () => {
-              if (downDisabled) return;
-              if (subIdx < groupIndices.length - 1) {
-                const nextIdx = groupIndices[subIdx + 1];
-                const candidate = actions.slice();
-                [candidate[idx], candidate[nextIdx]] = [candidate[nextIdx], candidate[idx]];
-                commitActionList(candidate, { actionIdx: nextIdx, preferredRole: 'down' });
-              } else if (nextGroup) {
-                const anchorOrigIdx = nextGroup.indices[0];
-                const insertPos = anchorOrigIdx - (idx < anchorOrigIdx ? 1 : 0);
-                const candidate = actions.filter((_, i) => i !== idx);
-                candidate.splice(insertPos, 0, { ...action, place: nextGroup.id });
-                commitActionList(candidate, { actionIdx: insertPos, preferredRole: 'down' });
-              }
-            }),
-            makeMiniBtn('×', 'Remove', `Remove ${action.label}`, 'del', false, () => {
-              actions.splice(idx, 1);
-              showError('');
-              persistAndRender();
-              restoreListFocus({ place: placeId, subIdx, preferredRole: 'del' });
+              return el('li', { class: 'sp-lookup-item', dataset: { actionIdx: String(idx) } },
+                el('span', { class: 'sp-lookup-item-icon' }, createActionGraphic(action)),
+                el('div', { class: 'sp-lookup-item-info' }, el('span', { class: 'sp-lookup-item-label', title: action.url }, action.label)),
+                el('div', { class: 'sp-lookup-item-controls' },
+                  placeSelect,
+                  el('button', {
+                    type: 'button', class: 'sp-mini-btn', dataset: { btnRole: 'up' }, disabled: upDisabled,
+                    title: upCross ? `Move up to ${prevGroup.label}` : 'Move up',
+                    'aria-label': upCross ? `Move ${action.label} up to ${prevGroup.label}` : `Move ${action.label} up`,
+                    onclick: () => !upDisabled && moveAction(idx, -1),
+                  }, '↑'),
+                  el('button', {
+                    type: 'button', class: 'sp-mini-btn', dataset: { btnRole: 'down' }, disabled: downDisabled,
+                    title: downCross ? `Move down to ${nextGroup.label}` : 'Move down',
+                    'aria-label': downCross ? `Move ${action.label} down to ${nextGroup.label}` : `Move ${action.label} down`,
+                    onclick: () => !downDisabled && moveAction(idx, 1),
+                  }, '↓'),
+                  el('button', {
+                    type: 'button', class: 'sp-mini-btn', dataset: { btnRole: 'del' },
+                    title: 'Remove', 'aria-label': `Remove ${action.label}`,
+                    onclick: () => {
+                      actions.splice(idx, 1);
+                      showError('');
+                      persistAndRender();
+                      restoreListFocus({ place: placeId, subIdx, preferredRole: 'del' });
+                    },
+                  }, '×')
+                )
+              );
             })
-          );
-
-          li.append(iconBox, info, ctrls);
-          ul.appendChild(li);
-        });
-
-        groupWrap.append(heading, ul);
-        return groupWrap;
-      });
-
-      listEl.replaceChildren(...groups);
+          )
+        );
+      }));
     }
 
     const presetLookup = new Map();
     if (presetSel) {
-      presetSel.textContent = '';
-      const placeholder = document.createElement('option');
-      placeholder.value = '';
-      placeholder.textContent = 'Choose a preset or enter custom…';
-      presetSel.appendChild(placeholder);
-
-      LOOKUP_PRESET_GROUPS.forEach(({ group, items }, gi) => {
-        const og = document.createElement('optgroup');
-        og.label = group;
-        items.forEach((item, ii) => {
-          const id = `${gi}:${ii}`;
-          presetLookup.set(id, item);
-          const opt = document.createElement('option');
-          opt.value = id;
-          opt.textContent = item.label;
-          og.appendChild(opt);
-        });
-        presetSel.appendChild(og);
-      });
-
-      const customOpt = document.createElement('option');
-      customOpt.value = '__custom__';
-      customOpt.textContent = 'Custom URL…';
-      presetSel.appendChild(customOpt);
+      presetSel.replaceChildren(
+        el('option', { value: '' }, 'Choose a preset or enter custom…'),
+        ...LOOKUP_PRESET_GROUPS.map(({ group, items }, gi) =>
+          el('optgroup', { label: group }, items.map((item, ii) => {
+            const id = `${gi}:${ii}`;
+            presetLookup.set(id, item);
+            return el('option', { value: id }, item.label);
+          }))
+        ),
+        el('option', { value: '__custom__' }, 'Custom URL…')
+      );
 
       presetSel.addEventListener('change', () => {
         showError('');
         closePicker(false);
         const val = presetSel.value;
         if (!val) return;
-        if (val === '__custom__') {
-          if (labelInput) {
-            labelInput.value = '';
-            labelInput.focus();
-          }
-          selectedIcon = 'link';
-          selectedGlyph = '';
-          syncIconPreview();
-          if (urlInput) urlInput.value = '';
-          return;
+        const preset = val === '__custom__' ? null : presetLookup.get(val);
+        if (val !== '__custom__' && !preset) return;
+        if (labelInput) {
+          labelInput.value = preset ? preset.label : '';
+          if (!preset) labelInput.focus();
         }
-        const preset = presetLookup.get(val);
-        if (!preset) return;
-        if (labelInput) labelInput.value = preset.label;
-        selectedIcon = preset.icon;
+        selectedIcon = preset ? preset.icon : 'link';
         selectedGlyph = '';
         syncIconPreview();
-        if (urlInput) urlInput.value = preset.url;
+        if (urlInput) urlInput.value = preset ? preset.url : '';
       });
     }
 
-    if (form && urlInput) {
-      form.querySelectorAll('[data-insert-token]').forEach((chip) => {
-        chip.addEventListener('click', () => {
-          const token = chip.dataset.insertToken;
-          if (!token) return;
-          const val = urlInput.value;
-          const start = typeof urlInput.selectionStart === 'number' ? urlInput.selectionStart : val.length;
-          const end = typeof urlInput.selectionEnd === 'number' ? urlInput.selectionEnd : val.length;
-          const before = val.slice(0, start);
-          const after = val.slice(end);
-          const prevChar = before.slice(-1);
-          const nextChar = after.slice(0, 1);
-          const needsSpace = Boolean(prevChar) && /[}a-z0-9]/i.test(prevChar);
-          const needsTrailingSpace = Boolean(nextChar) && /[{a-z0-9]/i.test(nextChar);
-          const inserted = (needsSpace ? ' ' : '') + token + (needsTrailingSpace ? ' ' : '');
-          urlInput.value = before + inserted + after;
-          const caret = start + (needsSpace ? 1 : 0) + token.length;
-          urlInput.focus({ preventScroll: true });
-          urlInput.setSelectionRange(caret, caret);
-          showError('');
-        });
-      });
-    }
-
-    if (form) {
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
+    form?.querySelectorAll('[data-insert-token]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const token = chip.dataset.insertToken;
+        if (!token || !urlInput) return;
+        const val = urlInput.value;
+        const start = typeof urlInput.selectionStart === 'number' ? urlInput.selectionStart : val.length;
+        const end = typeof urlInput.selectionEnd === 'number' ? urlInput.selectionEnd : val.length;
+        const before = val.slice(0, start);
+        const after = val.slice(end);
+        const needsLead = Boolean(before.slice(-1)) && /[}a-z0-9]/i.test(before.slice(-1));
+        const needsTrail = Boolean(after.slice(0, 1)) && /[{a-z0-9]/i.test(after.slice(0, 1));
+        urlInput.value = before + (needsLead ? ' ' : '') + token + (needsTrail ? ' ' : '') + after;
+        const caret = start + (needsLead ? 1 : 0) + token.length;
+        urlInput.focus({ preventScroll: true });
+        urlInput.setSelectionRange(caret, caret);
         showError('');
-        if (actions.length >= MAX_LOOKUP_ACTIONS) {
-          showError(`Maximum of ${MAX_LOOKUP_ACTIONS} lookup buttons reached.`);
-          return;
-        }
-        const label = (labelInput?.value || '').trim();
-        const url = (urlInput?.value || '').trim();
-        if (!label) {
-          showError('Enter a button label.', labelInput);
-          labelInput?.focus();
-          return;
-        }
-        const urlCheck = validateLookupUrl(url);
-        if (!urlCheck.ok) {
-          showError(urlCheck.error, urlInput);
-          urlInput?.focus();
-          return;
-        }
-        const entry = sanitizeAction({
-          label,
-          icon: selectedIcon,
-          glyph: selectedGlyph,
-          place: placeSel?.value || 'record',
-          url: urlCheck.url,
-        });
-        if (!entry) {
-          showError('Invalid lookup button configuration.', urlInput);
-          return;
-        }
-        const nextSerialized = serializeActionsParam([...actions, entry]);
-        if (nextSerialized && nextSerialized.length > MAX_ACTIONS_PARAM_LEN) {
-          showError(`Lookup buttons exceed URL limit (${MAX_ACTIONS_PARAM_LEN} characters).`, urlInput);
-          return;
-        }
-        actions.push(entry);
-        persistAndRender();
-        closePicker(false);
-        if (presetSel) presetSel.value = '';
-        if (labelInput) labelInput.value = '';
-        if (urlInput) urlInput.value = '';
-        if (placeSel) placeSel.value = 'record';
-        selectedIcon = 'link';
-        selectedGlyph = '';
-        if (emojiInput) {
-          emojiInput.value = '';
-          renderEmojiGrid('');
-        }
-        syncIconPreview();
       });
-    }
+    });
 
-    if (resetBtn) {
-      resetBtn.addEventListener('click', () => {
-        actions = cloneDefaults();
-        showError('');
-        persistAndRender();
-        presetSel?.focus({ preventScroll: true });
-      });
-    }
+    form?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      showError('');
+      if (actions.length >= MAX_LOOKUP_ACTIONS) return showError(`Maximum of ${MAX_LOOKUP_ACTIONS} lookup buttons reached.`);
+      const label = (labelInput?.value || '').trim();
+      const url = (urlInput?.value || '').trim();
+      if (!label) {
+        showError('Enter a button label.', labelInput);
+        return labelInput?.focus();
+      }
+      const urlCheck = validateLookupUrl(url);
+      if (!urlCheck.ok) {
+        showError(urlCheck.error, urlInput);
+        return urlInput?.focus();
+      }
+      const entry = sanitizeAction({ label, icon: selectedIcon, glyph: selectedGlyph, place: placeSel?.value || 'record', url: urlCheck.url });
+      if (!entry) return showError('Invalid lookup button configuration.', urlInput);
+      const nextSerialized = serializeActionsParam([...actions, entry]);
+      if (nextSerialized && nextSerialized.length > MAX_ACTIONS_PARAM_LEN) {
+        return showError(`Lookup buttons exceed URL limit (${MAX_ACTIONS_PARAM_LEN} characters).`, urlInput);
+      }
+      actions.push(entry);
+      persistAndRender();
+      closePicker(false);
+      if (presetSel) presetSel.value = '';
+      if (labelInput) labelInput.value = '';
+      if (urlInput) urlInput.value = '';
+      if (placeSel) placeSel.value = 'record';
+      selectedIcon = 'link';
+      selectedGlyph = '';
+      if (emojiInput) {
+        emojiInput.value = '';
+        renderEmojiGrid('');
+      }
+      syncIconPreview();
+    });
+
+    resetBtn?.addEventListener('click', () => {
+      actions = cloneDefaults();
+      showError('');
+      persistAndRender();
+      presetSel?.focus({ preventScroll: true });
+    });
 
     renderSettingsList();
-    if (loaded.hasCustom) {
-      renderRecordActions();
-    }
+    if (loaded.hasCustom) renderRecordActions();
     delete document.documentElement.dataset.actionsPending;
     if (listEl && SameplaceState.getParam('actions') !== null) {
       SameplaceState.setParams({ actions: serializeActionsParam(actions) });
     }
   }
 
+  /* ---------- Kappa Colors, Workspace Split & Movable/Resizable Float ---------- */
   function initKappaColors() {
-    document.querySelectorAll('.sp-kappa[data-kappa]').forEach((el) => {
-      const kappa = parseFloat(el.dataset.kappa);
-      if (Number.isNaN(kappa)) return;
-      if (kappa >= 0.8) el.classList.add('kappa-excellent');
-      else if (kappa >= 0.6) el.classList.add('kappa-high');
-      else if (kappa >= 0.4) el.classList.add('kappa-medium');
-      else el.classList.add('kappa-low');
+    document.querySelectorAll('.sp-kappa[data-kappa]').forEach((node) => {
+      const k = parseFloat(node.dataset.kappa);
+      if (!Number.isNaN(k)) node.classList.add(k >= 0.8 ? 'kappa-excellent' : k >= 0.6 ? 'kappa-high' : k >= 0.4 ? 'kappa-medium' : 'kappa-low');
     });
   }
 
   function initWorkspaceLayout() {
     const workspace = document.getElementById('sp-workspace');
-    const panel = workspace?.querySelector('.sp-panel');
+    if (!workspace) return;
+    const panel = workspace.querySelector('.sp-panel');
     const splitter = document.getElementById('sp-splitter');
     const buttons = Array.from(document.querySelectorAll('[data-layout-mode]'));
     const floatBtn = document.querySelector('[data-float-toggle]');
-    const dragHandles = Array.from(document.querySelectorAll('.sp-meta-bar, .sp-review-strip'));
-    if (!workspace) return;
-
     const FLOAT_MARGIN = 8;
     const MIN_FLOAT_HEIGHT = 210;
 
-    function minFloatWidth(layout) {
-      return layout === 'horizontal' ? 420 : 320;
-    }
-
-    function parseRectParam(raw) {
+    const minFloatWidth = (layout) => (layout === 'horizontal' ? 420 : 320);
+    const isDesktopFloat = () => workspace.dataset.floating === 'true' && window.innerWidth > 860;
+    const getPanelRelRect = () => {
+      const ws = workspace.getBoundingClientRect();
+      const pr = panel.getBoundingClientRect();
+      return { left: pr.left - ws.left, top: pr.top - ws.top, width: pr.width, height: pr.height };
+    };
+    const parseRectParam = (raw) => {
       if (!raw || !/^\d{1,5},\d{1,5},\d{1,5},\d{1,5}$/.test(raw)) return null;
       const [left, top, width, height] = raw.split(',').map((v) => parseInt(v, 10));
       return { left, top, width, height };
-    }
-
-    function formatRectParam(rect) {
-      if (!rect) return null;
-      const vals = [rect.left, rect.top, rect.width, rect.height].map((v) =>
-        Math.max(0, Math.min(99999, Math.round(v)))
-      );
-      return vals.join(',');
-    }
+    };
+    const formatRectParam = (rect) =>
+      rect ? [rect.left, rect.top, rect.width, rect.height].map((v) => Math.max(0, Math.min(99999, Math.round(v)))).join(',') : null;
 
     function clearPanelFloatStyles() {
       delete workspace.dataset.floatCustom;
-      if (!panel) return;
-      panel.style.removeProperty('left');
-      panel.style.removeProperty('top');
-      panel.style.removeProperty('width');
-      panel.style.removeProperty('height');
+      if (panel) ['left', 'top', 'width', 'height'].forEach((p) => panel.style.removeProperty(p));
     }
 
     function clampFloatRect(rect, layout) {
@@ -1673,10 +1142,8 @@
       if (wsW <= 0 || wsH <= 0) return rect;
       const maxW = Math.max(200, wsW - FLOAT_MARGIN * 2);
       const maxH = Math.max(160, wsH - FLOAT_MARGIN * 2);
-      const minW = Math.min(minFloatWidth(layout), maxW);
-      const minH = Math.min(MIN_FLOAT_HEIGHT, maxH);
-      const width = Math.round(Math.max(minW, Math.min(maxW, rect.width)));
-      const height = Math.round(Math.max(minH, Math.min(maxH, rect.height)));
+      const width = Math.round(Math.max(Math.min(minFloatWidth(layout), maxW), Math.min(maxW, rect.width)));
+      const height = Math.round(Math.max(Math.min(MIN_FLOAT_HEIGHT, maxH), Math.min(maxH, rect.height)));
       const left = Math.round(Math.max(FLOAT_MARGIN, Math.min(Math.max(FLOAT_MARGIN, wsW - FLOAT_MARGIN - width), rect.left)));
       const top = Math.round(Math.max(FLOAT_MARGIN, Math.min(Math.max(FLOAT_MARGIN, wsH - FLOAT_MARGIN - height), rect.top)));
       return { left, top, width, height };
@@ -1684,26 +1151,16 @@
 
     function applyFloatRect(rect, layout) {
       if (!panel || window.innerWidth <= 860) return null;
-      const clamped = clampFloatRect(rect, layout);
+      const c = clampFloatRect(rect, layout);
       workspace.dataset.floatCustom = 'true';
-      panel.style.left = `${clamped.left}px`;
-      panel.style.top = `${clamped.top}px`;
-      panel.style.width = `${clamped.width}px`;
-      panel.style.height = `${clamped.height}px`;
-      return clamped;
-    }
-
-    function getUrlSplit() {
-      const urlSplit = parseFloat(SameplaceState.getParam('split'));
-      if (!Number.isNaN(urlSplit) && urlSplit >= 20 && urlSplit <= 82) return urlSplit;
-      return null;
+      Object.assign(panel.style, { left: `${c.left}px`, top: `${c.top}px`, width: `${c.width}px`, height: `${c.height}px` });
+      return c;
     }
 
     function applyWorkspaceState(nextMode, nextFloating, userTriggered, allowUrlState) {
       const clean = VALID_LAYOUTS.includes(nextMode) ? nextMode : 'horizontal';
       const floating = Boolean(nextFloating);
-      const prevLayout = workspace.dataset.layout;
-      const prevFloating = workspace.dataset.floating === 'true';
+      const changed = workspace.dataset.layout !== clean || (workspace.dataset.floating === 'true') !== floating;
 
       workspace.dataset.layout = clean;
       if (floating) workspace.dataset.floating = 'true';
@@ -1715,21 +1172,16 @@
         delete workspace.dataset.customSplit;
         workspace.style.removeProperty('--sp-split-size');
         const rawRect = allowUrlState ? SameplaceState.getParam('rect') : null;
-        const parsedRect = parseRectParam(rawRect);
-        if (parsedRect) {
-          if (window.innerWidth > 860) {
-            const clamped = applyFloatRect(parsedRect, clean);
-            urlRect = formatRectParam(clamped);
-          } else {
-            clearPanelFloatStyles();
-            urlRect = rawRect;
-          }
-        } else {
+        const parsed = parseRectParam(rawRect);
+        if (parsed && window.innerWidth > 860) urlRect = formatRectParam(applyFloatRect(parsed, clean));
+        else {
           clearPanelFloatStyles();
+          if (parsed) urlRect = rawRect;
         }
       } else {
         clearPanelFloatStyles();
-        const saved = allowUrlState ? getUrlSplit() : null;
+        const rawSplit = allowUrlState ? parseFloat(SameplaceState.getParam('split')) : NaN;
+        const saved = !Number.isNaN(rawSplit) && rawSplit >= 20 && rawSplit <= 82 ? rawSplit : null;
         if (clean === 'horizontal') {
           if (saved !== null) {
             workspace.dataset.customSplit = 'true';
@@ -1741,90 +1193,48 @@
           }
         } else {
           delete workspace.dataset.customSplit;
-          const splitVal = saved !== null ? saved : DEFAULT_VERTICAL_SPLIT;
+          const splitVal = saved ?? DEFAULT_VERTICAL_SPLIT;
           workspace.style.setProperty('--sp-split-size', `${splitVal}%`);
           urlSplit = Math.abs(splitVal - DEFAULT_VERTICAL_SPLIT) < 0.5 ? null : Math.round(splitVal);
         }
       }
 
-      buttons.forEach((btn) => {
-        btn.setAttribute('aria-pressed', String(btn.dataset.layoutMode === clean));
-      });
+      buttons.forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.layoutMode === clean)));
       if (floatBtn) {
         floatBtn.setAttribute('aria-pressed', String(floating));
         floatBtn.title = floating ? 'Dock comparison panel' : 'Float comparison panel over fullscreen map';
       }
-      SameplaceState.setParams({
-        view: clean === 'horizontal' ? null : clean,
-        float: floating ? '1' : null,
-        split: urlSplit,
-        rect: urlRect,
-      });
+      SameplaceState.setParams({ view: clean === 'horizontal' ? null : clean, float: floating ? '1' : null, split: urlSplit, rect: urlRect });
       requestAnimationFrame(() => {
         window.SameplaceMap?.resize();
-        if (userTriggered && (prevLayout !== clean || prevFloating !== floating)) {
-          window.SameplaceMap?.recenter(false);
-        }
+        if (userTriggered && changed) window.SameplaceMap?.recenter(false);
       });
     }
 
-    // Resolve initial orientation + floating state strictly from URL params
     const urlView = SameplaceState.getParam('view');
-    const urlFloat = SameplaceState.getParam('float');
-    let initialLayout = 'horizontal';
-    let initialFloating = false;
+    applyWorkspaceState(VALID_LAYOUTS.includes(urlView) ? urlView : 'horizontal', SameplaceState.getParam('float') === '1', false, true);
 
-    if (urlView === 'overlay') {
-      initialLayout = 'vertical';
-      initialFloating = true;
-    } else {
-      if (VALID_LAYOUTS.includes(urlView)) {
-        initialLayout = urlView;
-      }
-      initialFloating = urlFloat === '1';
-    }
-    applyWorkspaceState(initialLayout, initialFloating, false, true);
-
-    buttons.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (btn.dataset.layoutMode === workspace.dataset.layout) return;
+    buttons.forEach((btn) => btn.addEventListener('click', () => {
+      if (btn.dataset.layoutMode !== workspace.dataset.layout) {
         applyWorkspaceState(btn.dataset.layoutMode, workspace.dataset.floating === 'true', true, false);
-      });
-    });
+      }
+    }));
 
-    if (floatBtn) {
-      floatBtn.addEventListener('click', () => {
-        const curLayout = workspace.dataset.layout || 'horizontal';
-        const nextFloating = workspace.dataset.floating !== 'true';
-        applyWorkspaceState(curLayout, nextFloating, true, false);
-      });
-    }
+    floatBtn?.addEventListener('click', () =>
+      applyWorkspaceState(workspace.dataset.layout || 'horizontal', workspace.dataset.floating !== 'true', true, false)
+    );
 
-    // Keep floating window clamped strictly inside workspace on resize
     window.addEventListener('resize', () => {
       if (workspace.dataset.floating !== 'true') return;
-      if (window.innerWidth <= 860) {
-        clearPanelFloatStyles();
-        return;
-      }
+      if (window.innerWidth <= 860) return clearPanelFloatStyles();
       if (workspace.dataset.floatCustom === 'true' && panel) {
-        const wsRect = workspace.getBoundingClientRect();
-        const pRect = panel.getBoundingClientRect();
-        const clamped = applyFloatRect(
-          {
-            left: pRect.left - wsRect.left,
-            top: pRect.top - wsRect.top,
-            width: pRect.width,
-            height: pRect.height,
-          },
-          workspace.dataset.layout || 'horizontal'
-        );
+        const clamped = applyFloatRect(getPanelRelRect(), workspace.dataset.layout || 'horizontal');
         if (clamped) SameplaceState.setParams({ rect: formatRectParam(clamped) });
       }
     });
 
     const narrowMq = window.matchMedia('(max-width: 860px)');
-    const onBreakpointChange = () => {
+    narrowMq.addEventListener?.('change', () => {
       const layout = workspace.dataset.layout || 'horizontal';
       const floating = workspace.dataset.floating === 'true';
       if (narrowMq.matches) {
@@ -1836,273 +1246,133 @@
         window.SameplaceMap?.resize();
         if (floating) window.SameplaceMap?.recenter(false);
       });
-    };
-    if (typeof narrowMq.addEventListener === 'function') {
-      narrowMq.addEventListener('change', onBreakpointChange);
-    }
+    });
 
-    function resetFloatRect() {
-      if (workspace.dataset.floating !== 'true' || window.innerWidth <= 860) return;
-      clearPanelFloatStyles();
-      SameplaceState.setParams({ rect: null });
-      requestAnimationFrame(() => window.SameplaceMap?.recenter(false));
-    }
-
-    // Floating drag-to-move via .sp-meta-bar (Label & Review) and .sp-review-strip (Review top bar)
     if (panel) {
-      dragHandles.forEach((dragBar) => {
-        let moving = false;
-        let moveDragged = false;
-        let startX = 0;
-        let startY = 0;
-        let startRect = null;
-        let latestRect = null;
+      const isInteractive = (t) => Boolean(t.closest('button, a, input, select, textarea, label'));
 
-        dragBar.addEventListener('pointerdown', (e) => {
-          if (e.button !== 0) return;
-          if (workspace.dataset.floating !== 'true' || window.innerWidth <= 860) return;
-          if (e.target.closest('button, a, input, select, textarea, label')) return;
-          const wsRect = workspace.getBoundingClientRect();
-          const pRect = panel.getBoundingClientRect();
-          moving = true;
-          moveDragged = false;
-          startX = e.clientX;
-          startY = e.clientY;
-          startRect = {
-            left: pRect.left - wsRect.left,
-            top: pRect.top - wsRect.top,
-            width: pRect.width,
-            height: pRect.height,
-          };
-          latestRect = startRect;
-          workspace.classList.add('is-floating-dragging');
-          dragBar.setPointerCapture(e.pointerId);
-          e.preventDefault();
+      // Floating drag-to-move via .sp-meta-bar (Label & Review) and .sp-review-strip (Review top bar)
+      document.querySelectorAll('.sp-meta-bar, .sp-review-strip').forEach((dragBar) => {
+        bindPointerDrag(dragBar, {
+          canStart: (e) => isDesktopFloat() && !isInteractive(e.target),
+          onStart: (e) => {
+            workspace.classList.add('is-floating-dragging');
+            const rect = getPanelRelRect();
+            return { startX: e.clientX, startY: e.clientY, startRect: rect, latestRect: rect };
+          },
+          onMove: (e, s, moved) => {
+            const dx = e.clientX - s.startX;
+            const dy = e.clientY - s.startY;
+            if (!moved && Math.abs(dx) < 2 && Math.abs(dy) < 2) return false;
+            s.latestRect = applyFloatRect({ ...s.startRect, left: s.startRect.left + dx, top: s.startRect.top + dy }, workspace.dataset.layout || 'horizontal');
+          },
+          onEnd: (_e, s, moved) => {
+            workspace.classList.remove('is-floating-dragging');
+            if (moved && s.latestRect) SameplaceState.setParams({ rect: formatRectParam(s.latestRect) });
+          },
         });
-
-        dragBar.addEventListener('pointermove', (e) => {
-          if (!moving || !startRect) return;
-          const dx = e.clientX - startX;
-          const dy = e.clientY - startY;
-          if (!moveDragged && Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
-          moveDragged = true;
-          latestRect = applyFloatRect(
-            {
-              left: startRect.left + dx,
-              top: startRect.top + dy,
-              width: startRect.width,
-              height: startRect.height,
-            },
-            workspace.dataset.layout || 'horizontal'
-          );
-        });
-
-        function stopMove(e) {
-          if (!moving) return;
-          moving = false;
-          workspace.classList.remove('is-floating-dragging');
-          if (e?.pointerId != null && dragBar.hasPointerCapture(e.pointerId)) {
-            dragBar.releasePointerCapture(e.pointerId);
-          }
-          if (moveDragged && latestRect) {
-            SameplaceState.setParams({ rect: formatRectParam(latestRect) });
-          }
-          moveDragged = false;
-          startRect = null;
-          latestRect = null;
-        }
-
-        dragBar.addEventListener('pointerup', stopMove);
-        dragBar.addEventListener('pointercancel', stopMove);
-        dragBar.addEventListener('lostpointercapture', stopMove);
         dragBar.addEventListener('dblclick', (e) => {
-          if (e.target.closest('button, a, input, select, textarea, label')) return;
-          resetFloatRect();
+          if (!isDesktopFloat() || isInteractive(e.target)) return;
+          clearPanelFloatStyles();
+          SameplaceState.setParams({ rect: null });
+          requestAnimationFrame(() => window.SameplaceMap?.recenter(false));
         });
       });
 
       // Floating 8-way pointer-capture resizing
       panel.querySelectorAll('[data-resize-dir]').forEach((handle) => {
         const dir = handle.dataset.resizeDir || '';
-        let resizing = false;
-        let resizeMoved = false;
-        let startX = 0;
-        let startY = 0;
-        let startRect = null;
-        let latestRect = null;
+        bindPointerDrag(handle, {
+          stopPropagation: true,
+          canStart: isDesktopFloat,
+          onStart: (e) => {
+            const rect = getPanelRelRect();
+            return { startX: e.clientX, startY: e.clientY, startRect: rect, latestRect: rect };
+          },
+          onMove: (e, s) => {
+            const dx = e.clientX - s.startX;
+            const dy = e.clientY - s.startY;
+            const layout = workspace.dataset.layout || 'horizontal';
+            const wsW = workspace.clientWidth;
+            const wsH = workspace.clientHeight;
+            const minW = Math.min(minFloatWidth(layout), Math.max(200, wsW - FLOAT_MARGIN * 2));
+            const minH = Math.min(MIN_FLOAT_HEIGHT, Math.max(160, wsH - FLOAT_MARGIN * 2));
+            let { left, top, width, height } = s.startRect;
+            const rightEdge = left + width;
+            const bottomEdge = top + height;
 
-        handle.addEventListener('pointerdown', (e) => {
-          if (e.button !== 0) return;
-          if (workspace.dataset.floating !== 'true' || window.innerWidth <= 860) return;
-          const wsRect = workspace.getBoundingClientRect();
-          const pRect = panel.getBoundingClientRect();
-          resizing = true;
-          resizeMoved = false;
-          startX = e.clientX;
-          startY = e.clientY;
-          startRect = {
-            left: pRect.left - wsRect.left,
-            top: pRect.top - wsRect.top,
-            width: pRect.width,
-            height: pRect.height,
-          };
-          latestRect = startRect;
-          handle.setPointerCapture(e.pointerId);
-          e.preventDefault();
-          e.stopPropagation();
+            if (dir.includes('e')) width = Math.max(minW, Math.min(wsW - FLOAT_MARGIN - left, width + dx));
+            if (dir.includes('w')) {
+              left = Math.max(FLOAT_MARGIN, Math.min(rightEdge - minW, left + dx));
+              width = rightEdge - left;
+            }
+            if (dir.includes('s')) height = Math.max(minH, Math.min(wsH - FLOAT_MARGIN - top, height + dy));
+            if (dir.includes('n')) {
+              top = Math.max(FLOAT_MARGIN, Math.min(bottomEdge - minH, top + dy));
+              height = bottomEdge - top;
+            }
+            s.latestRect = applyFloatRect({ left, top, width, height }, layout);
+          },
+          onEnd: (_e, s, moved) => moved && s.latestRect && SameplaceState.setParams({ rect: formatRectParam(s.latestRect) }),
         });
-
-        handle.addEventListener('pointermove', (e) => {
-          if (!resizing || !startRect) return;
-          const dx = e.clientX - startX;
-          const dy = e.clientY - startY;
-          resizeMoved = true;
-          const layout = workspace.dataset.layout || 'horizontal';
-          const wsW = workspace.clientWidth;
-          const wsH = workspace.clientHeight;
-          const minW = Math.min(minFloatWidth(layout), Math.max(200, wsW - FLOAT_MARGIN * 2));
-          const minH = Math.min(MIN_FLOAT_HEIGHT, Math.max(160, wsH - FLOAT_MARGIN * 2));
-
-          let { left, top, width, height } = startRect;
-          const rightEdge = startRect.left + startRect.width;
-          const bottomEdge = startRect.top + startRect.height;
-
-          if (dir.includes('e')) {
-            width = Math.max(minW, Math.min(wsW - FLOAT_MARGIN - left, startRect.width + dx));
-          }
-          if (dir.includes('w')) {
-            left = Math.max(FLOAT_MARGIN, Math.min(rightEdge - minW, startRect.left + dx));
-            width = rightEdge - left;
-          }
-          if (dir.includes('s')) {
-            height = Math.max(minH, Math.min(wsH - FLOAT_MARGIN - top, startRect.height + dy));
-          }
-          if (dir.includes('n')) {
-            top = Math.max(FLOAT_MARGIN, Math.min(bottomEdge - minH, startRect.top + dy));
-            height = bottomEdge - top;
-          }
-
-          latestRect = applyFloatRect({ left, top, width, height }, layout);
-        });
-
-        function stopResize(e) {
-          if (!resizing) return;
-          resizing = false;
-          if (e?.pointerId != null && handle.hasPointerCapture(e.pointerId)) {
-            handle.releasePointerCapture(e.pointerId);
-          }
-          if (resizeMoved && latestRect) {
-            SameplaceState.setParams({ rect: formatRectParam(latestRect) });
-          }
-          resizeMoved = false;
-          startRect = null;
-          latestRect = null;
-        }
-
-        handle.addEventListener('pointerup', stopResize);
-        handle.addEventListener('pointercancel', stopResize);
-        handle.addEventListener('lostpointercapture', stopResize);
       });
     }
 
     if (splitter) {
-      let dragging = false;
-      let moved = false;
-
-      splitter.addEventListener('pointerdown', (e) => {
-        dragging = true;
-        moved = false;
-        splitter.classList.add('is-dragging');
-        splitter.setPointerCapture(e.pointerId);
-        e.preventDefault();
-      });
-
-      splitter.addEventListener('pointermove', (e) => {
-        if (!dragging) return;
-        moved = true;
-        const rect = workspace.getBoundingClientRect();
-        const isVertical =
-          workspace.dataset.layout === 'vertical' &&
-          workspace.dataset.floating !== 'true' &&
-          window.innerWidth > 860;
-        const ratio = isVertical
-          ? ((e.clientX - rect.left) / rect.width) * 100
-          : ((e.clientY - rect.top) / rect.height) * 100;
-        const clamped = Math.max(20, Math.min(82, ratio));
-        if (!isVertical) workspace.dataset.customSplit = 'true';
-        workspace.style.setProperty('--sp-split-size', `${clamped.toFixed(1)}%`);
-        window.SameplaceMap?.resize();
-      });
-
-      function stopDrag(e) {
-        if (!dragging) return;
-        dragging = false;
-        splitter.classList.remove('is-dragging');
-        if (e?.pointerId != null && splitter.hasPointerCapture(e.pointerId)) {
-          splitter.releasePointerCapture(e.pointerId);
-        }
-        if (moved) {
+      bindPointerDrag(splitter, {
+        onStart: () => {
+          splitter.classList.add('is-dragging');
+          return {};
+        },
+        onMove: (e) => {
+          const rect = workspace.getBoundingClientRect();
+          const isVertical = workspace.dataset.layout === 'vertical' && workspace.dataset.floating !== 'true' && window.innerWidth > 860;
+          const ratio = isVertical ? ((e.clientX - rect.left) / rect.width) * 100 : ((e.clientY - rect.top) / rect.height) * 100;
+          const clamped = Math.max(20, Math.min(82, ratio));
+          if (!isVertical) workspace.dataset.customSplit = 'true';
+          workspace.style.setProperty('--sp-split-size', `${clamped.toFixed(1)}%`);
+          window.SameplaceMap?.resize();
+        },
+        onEnd: (_e, _s, moved) => {
+          splitter.classList.remove('is-dragging');
+          if (!moved) return;
           const layout = workspace.dataset.layout || 'horizontal';
-          const floating = workspace.dataset.floating === 'true';
-          const isTransientNarrow = floating || (layout === 'vertical' && window.innerWidth <= 860);
-          const current = parseFloat(workspace.style.getPropertyValue('--sp-split-size'));
-          if (!isTransientNarrow && !Number.isNaN(current)) {
-            const splitParam =
-              layout === 'vertical' && Math.abs(current - DEFAULT_VERTICAL_SPLIT) < 0.5
-                ? null
-                : Math.round(current);
-            SameplaceState.setParams({ split: splitParam });
+          const isTransient = workspace.dataset.floating === 'true' || (layout === 'vertical' && window.innerWidth <= 860);
+          const cur = parseFloat(workspace.style.getPropertyValue('--sp-split-size'));
+          if (!isTransient && !Number.isNaN(cur)) {
+            SameplaceState.setParams({ split: layout === 'vertical' && Math.abs(cur - DEFAULT_VERTICAL_SPLIT) < 0.5 ? null : Math.round(cur) });
           }
           window.SameplaceMap?.resize();
-        }
-        moved = false;
-      }
+        },
+      });
 
-      splitter.addEventListener('pointerup', stopDrag);
-      splitter.addEventListener('pointercancel', stopDrag);
-      splitter.addEventListener('lostpointercapture', stopDrag);
       splitter.addEventListener('dblclick', () => {
         const layout = workspace.dataset.layout || 'horizontal';
-        const floating = workspace.dataset.floating === 'true';
-        const isTransientNarrow = floating || (layout === 'vertical' && window.innerWidth <= 860);
-        if (isTransientNarrow) {
+        const isTransient = workspace.dataset.floating === 'true' || (layout === 'vertical' && window.innerWidth <= 860);
+        if (isTransient || layout === 'horizontal') {
           delete workspace.dataset.customSplit;
           workspace.style.removeProperty('--sp-split-size');
-        } else if (layout === 'horizontal') {
-          delete workspace.dataset.customSplit;
-          workspace.style.removeProperty('--sp-split-size');
-          SameplaceState.setParams({ split: null });
         } else {
           workspace.style.setProperty('--sp-split-size', `${DEFAULT_VERTICAL_SPLIT}%`);
-          SameplaceState.setParams({ split: null });
         }
+        if (!isTransient) SameplaceState.setParams({ split: null });
         requestAnimationFrame(() => window.SameplaceMap?.resize());
       });
     }
   }
 
   function initPinHoverSync() {
-    document.querySelectorAll('[data-pin-hover]').forEach((el) => {
-      const pin = el.dataset.pinHover;
-      el.addEventListener('mouseenter', () => window.SameplaceMap?.highlightPin(pin));
-      el.addEventListener('mouseleave', () => window.SameplaceMap?.highlightPin(null));
+    document.querySelectorAll('[data-pin-hover]').forEach((node) => {
+      node.addEventListener('mouseenter', () => window.SameplaceMap?.highlightPin(node.dataset.pinHover));
+      node.addEventListener('mouseleave', () => window.SameplaceMap?.highlightPin(null));
     });
   }
 
   window.SameplaceUI = {
-    hasOpenPopover() {
-      return Boolean(getOpenPopover() || document.querySelector('#sp-ml-layers-panel:not([hidden])'));
-    },
-    openGuide() {
-      const link = document.querySelector('[data-guide-link]');
-      window.open(link?.href || DEFAULT_GUIDE_URL, '_blank', 'noopener,noreferrer');
-    },
-    toggleSatellite() {
-      window.SameplaceMap?.toggleSatellite();
-    },
-    recenterMap(animate = true) {
-      window.SameplaceMap?.recenter(animate);
-    },
+    hasOpenPopover: () => Boolean(getOpenPopover() || document.querySelector('#sp-ml-layers-panel:not([hidden])')),
+    openGuide: () => window.open(document.querySelector('[data-guide-link]')?.href || DEFAULT_GUIDE_URL, '_blank', 'noopener,noreferrer'),
+    toggleSatellite: () => window.SameplaceMap?.toggleSatellite(),
+    recenterMap: (animate = true) => window.SameplaceMap?.recenter(animate),
     openMapsFor(recordIndex) {
       const layout = document.getElementById('sp-workspace')?.dataset.layout || 'horizontal';
       const viewClass = layout === 'horizontal' ? 'sp-view-horizontal' : 'sp-view-vertical';
@@ -2113,10 +1383,7 @@
         document.querySelector(`[data-rec-num="${recordIndex}"] .sp-cell-actions a.sp-icon-link`);
       if (link?.href) window.open(link.href, '_blank', 'noopener,noreferrer');
     },
-    focusNotes() {
-      const notes = document.getElementById('label-notes');
-      if (notes) notes.focus();
-    },
+    focusNotes: () => document.getElementById('label-notes')?.focus(),
   };
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -2131,13 +1398,11 @@
     syncStateLinks();
 
     const notes = document.getElementById('label-notes');
-    if (notes) {
-      notes.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          notes.blur();
-        }
-      });
-    }
+    notes?.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        notes.blur();
+      }
+    });
   });
 })();
