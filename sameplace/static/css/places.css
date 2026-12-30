@@ -220,7 +220,7 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
 .sp-ext-icon { flex: none; opacity: 0.72; }
 .sp-stats-trigger { anchor-name: --sp-stats-trigger; font-variant-numeric: tabular-nums; }
 .sp-settings-trigger { anchor-name: --sp-settings-trigger; }
-.sp-shortcuts-trigger { anchor-name: --sp-shortcuts-trigger; padding-inline: 0.24rem; }
+.sp-shortcuts-trigger { anchor-name: --sp-shortcuts-trigger; }
 
 /* ==========================================================================
    Workspace Split Grid, Map Pane, Pinned Leaderboard, Splitter & Float Window
