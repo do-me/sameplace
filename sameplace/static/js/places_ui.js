@@ -477,12 +477,10 @@
   ].map(([id, label]) => ({ id, label }));
   const VALID_LOOKUP_PLACEMENTS = new Set(LOOKUP_PLACEMENTS.map((p) => p.id));
 
-  const DEFAULT_LOOKUP_ACTIONS = [
-    { ...LOOKUP_PRESET_GROUPS[0].items[0], place: 'record' },
-    { ...LOOKUP_PRESET_GROUPS[1].items[0], label: 'Web Search', place: 'record' },
-    { ...LOOKUP_PRESET_GROUPS[2].items[0], label: 'Street View', place: 'record' },
-    { ...LOOKUP_PRESET_GROUPS[3].items[0], label: 'Translate', place: 'record' },
-  ];
+  const DEFAULT_LOOKUP_ACTIONS = [];
+  const RESERVED_SHORTCUT_KEYS = new Set(['g', 'n', 's', 'c', 'r', 'm', 'u']);
+  const SHORTCUT_KEY_RE = /^[a-z0-9]$/;
+  const configuredShortcutKeys = new Set();
 
   const ALLOWED_LOOKUP_PLACEHOLDERS = new Set([
     'name', 'address', 'taxonomy', 'phone', 'website', 'socials', 'email', 'brand', 'lat', 'lon',
@@ -542,7 +540,40 @@
     return { ok: true, url: trimmed };
   }
 
-  function sanitizeAction(raw) {
+  function normalizeShortcutKey(raw) {
+    const val = String(raw || '').trim().toLowerCase();
+    return SHORTCUT_KEY_RE.test(val) && !RESERVED_SHORTCUT_KEYS.has(val) ? val : '';
+  }
+
+  function validateShortcutKeys(rawA, rawB, existingActions, ignoreIdx = -1) {
+    const a = String(rawA || '').trim().toLowerCase();
+    const b = String(rawB || '').trim().toLowerCase();
+    for (const [val, side] of [[a, 'A'], [b, 'B']]) {
+      if (!val) continue;
+      if (!SHORTCUT_KEY_RE.test(val)) {
+        return { ok: false, side, error: `Shortcut Key ${side} must be a single letter or digit (a-z, 0-9).` };
+      }
+      if (RESERVED_SHORTCUT_KEYS.has(val)) {
+        return { ok: false, side, error: `Key "${val.toUpperCase()}" is reserved for app shortcuts (G, N, S, C, R, M, U).` };
+      }
+    }
+    if (a && b && a === b) {
+      return { ok: false, side: 'B', error: 'Record A and Record B shortcut keys must be different.' };
+    }
+    for (let i = 0; i < existingActions.length; i += 1) {
+      if (i === ignoreIdx) continue;
+      const act = existingActions[i];
+      if (a && (act.keyA === a || act.keyB === a)) {
+        return { ok: false, side: 'A', error: `Key "${a.toUpperCase()}" is already assigned to ${act.label}.` };
+      }
+      if (b && (act.keyA === b || act.keyB === b)) {
+        return { ok: false, side: 'B', error: `Key "${b.toUpperCase()}" is already assigned to ${act.label}.` };
+      }
+    }
+    return { ok: true, keyA: a, keyB: b };
+  }
+
+  function sanitizeAction(raw, usedKeys) {
     if (!raw || typeof raw !== 'object') return null;
     const label = String(raw.label || '').trim().slice(0, 40);
     const url = String(raw.url || '').trim();
@@ -550,40 +581,45 @@
     const icon = Object.hasOwn(LOOKUP_ICONS, raw.icon) ? raw.icon : 'link';
     const glyph = sanitizeGlyph(raw.glyph);
     const place = VALID_LOOKUP_PLACEMENTS.has(raw.place) ? raw.place : 'record';
-    return glyph ? { label, icon, glyph, place, url } : { label, icon, place, url };
+    let keyA = normalizeShortcutKey(raw.keyA);
+    let keyB = normalizeShortcutKey(raw.keyB);
+    if (usedKeys) {
+      if (keyA && usedKeys.has(keyA)) keyA = '';
+      if (keyA) usedKeys.add(keyA);
+      if (keyB && (keyB === keyA || usedKeys.has(keyB))) keyB = '';
+      if (keyB) usedKeys.add(keyB);
+    } else if (keyA && keyB && keyA === keyB) {
+      keyB = '';
+    }
+    const out = { label, icon, place, url };
+    if (glyph) out.glyph = glyph;
+    if (keyA) out.keyA = keyA;
+    if (keyB) out.keyB = keyB;
+    return out;
   }
 
   function serializeAction(action) {
     const out = { label: action.label, icon: action.icon };
     if (action.glyph) out.glyph = action.glyph;
     if (action.place && action.place !== 'record') out.place = action.place;
+    if (action.keyA) out.keyA = action.keyA;
+    if (action.keyB) out.keyB = action.keyB;
     out.url = action.url;
     return out;
   }
 
-  const cloneDefaults = () => DEFAULT_LOOKUP_ACTIONS.map((a) => ({ ...a }));
-
-  function isDefaultActionList(actions) {
-    return (
-      actions.length === DEFAULT_LOOKUP_ACTIONS.length &&
-      actions.every((a, i) => {
-        const d = DEFAULT_LOOKUP_ACTIONS[i];
-        return a.label === d.label && a.icon === d.icon && a.url === d.url && !a.glyph && (a.place || 'record') === 'record';
-      })
-    );
-  }
+  const isDefaultActionList = (actions) => actions.length === 0;
 
   function loadUrlLookupActions() {
     try {
       const raw = SameplaceState.getParam('actions');
-      if (raw === null || raw.length > MAX_ACTIONS_PARAM_LEN) return { actions: cloneDefaults(), hasCustom: false };
+      if (raw === null || raw.length > MAX_ACTIONS_PARAM_LEN) return [];
       const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return { actions: cloneDefaults(), hasCustom: false };
-      const valid = parsed.map(sanitizeAction).filter(Boolean).slice(0, MAX_LOOKUP_ACTIONS);
-      if (parsed.length > 0 && !valid.length) return { actions: cloneDefaults(), hasCustom: false };
-      return { actions: valid, hasCustom: true };
+      if (!Array.isArray(parsed)) return [];
+      const usedKeys = new Set();
+      return parsed.map((item) => sanitizeAction(item, usedKeys)).filter(Boolean).slice(0, MAX_LOOKUP_ACTIONS);
     } catch {
-      return { actions: cloneDefaults(), hasCustom: false };
+      return [];
     }
   }
 
@@ -656,6 +692,8 @@
     const emojiUseBtn = $('sp-emoji-use-btn');
     const emojiGroupsEl = $('sp-picker-emoji-groups');
     const urlInput = $('sp-lookup-url');
+    const keyAInput = $('sp-lookup-key-a');
+    const keyBInput = $('sp-lookup-key-b');
     const errorEl = $('sp-lookup-error');
     const compRoot = document.querySelector('.sp-comparison[data-lookup-records]');
 
@@ -666,14 +704,13 @@
       records = null;
     }
 
-    const loaded = loadUrlLookupActions();
-    let actions = loaded.actions;
+    let actions = loadUrlLookupActions();
     let selectedIcon = 'link';
     let selectedGlyph = '';
+    let editingKeysIdx = null;
 
     const showError = (msg, badInput) => {
-      labelInput?.removeAttribute('aria-invalid');
-      urlInput?.removeAttribute('aria-invalid');
+      [labelInput, urlInput, keyAInput, keyBInput].forEach((inp) => inp?.removeAttribute('aria-invalid'));
       if (!errorEl) return;
       errorEl.textContent = msg || '';
       errorEl.hidden = !msg;
@@ -812,14 +849,31 @@
       emojiUseBtn?.addEventListener('click', () => emojiUseBtn.dataset.customGlyph && pickEmoji(emojiUseBtn.dataset.customGlyph));
 
       const settingsPopover = $('places-settings-popover');
-      settingsPopover?.addEventListener('toggle', (e) => e.newState === 'closed' && closePicker(false));
+      settingsPopover?.addEventListener('toggle', (e) => {
+        if (e.newState !== 'closed') return;
+        closePicker(false);
+        if (editingKeysIdx !== null) {
+          editingKeysIdx = null;
+          showError('');
+          renderSettingsList();
+        }
+      });
       document.addEventListener('click', (e) => !pickerEl.hidden && !eventHitsAny(e, pickerEl, iconBtn) && closePicker(false));
-      // Capture-phase Escape closes ONLY #sp-icon-picker without dismissing #places-settings-popover
+      // Capture-phase Escape closes ONLY #sp-icon-picker or inline key editor without dismissing #places-settings-popover
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && !pickerEl.hidden && (!settingsPopover || getOpenPopover() === settingsPopover)) {
+        if (e.key !== 'Escape' || (settingsPopover && getOpenPopover() !== settingsPopover)) return;
+        if (!pickerEl.hidden) {
           e.preventDefault();
           e.stopPropagation();
           closePicker(true);
+        } else if (editingKeysIdx !== null) {
+          const prevIdx = editingKeysIdx;
+          e.preventDefault();
+          e.stopPropagation();
+          editingKeysIdx = null;
+          showError('');
+          renderSettingsList();
+          restoreListFocus({ actionIdx: prevIdx, preferredRole: 'keys' });
         }
       }, true);
     }
@@ -827,8 +881,23 @@
     const buildActionLink = (action, letter, rec) => {
       const href = resolveLookupUrl(action.url, rec);
       if (!href) return null;
-      const desc = `${action.label} (Record ${letter})`;
-      return el('a', { class: 'sp-icon-link', href, target: '_blank', rel: 'noopener noreferrer', title: desc, 'aria-label': desc }, createActionGraphic(action));
+      const shortcut = letter === 'A' ? action.keyA : action.keyB;
+      const desc = shortcut
+        ? `${action.label} (Record ${letter}, ${shortcut.toUpperCase()})`
+        : `${action.label} (Record ${letter})`;
+      return el('a', {
+        class: 'sp-icon-link', href, target: '_blank', rel: 'noopener noreferrer',
+        dataset: shortcut ? { shortcutKey: shortcut } : undefined,
+        title: desc, 'aria-label': desc,
+      }, createActionGraphic(action));
+    };
+
+    const syncShortcutIndex = () => {
+      configuredShortcutKeys.clear();
+      actions.forEach((a) => {
+        if (a.keyA) configuredShortcutKeys.add(a.keyA);
+        if (a.keyB) configuredShortcutKeys.add(a.keyB);
+      });
     };
 
     const groupByPlace = (asIndices) => {
@@ -842,6 +911,7 @@
     };
 
     function renderRecordActions() {
+      syncShortcutIndex();
       if (!records) return;
       const byPlace = groupByPlace(false);
       const recList = byPlace.get('record') || [];
@@ -875,7 +945,13 @@
       row = row || listEl.querySelector('.sp-lookup-item');
       if (!row) return (presetSel || resetBtn)?.focus({ preventScroll: true });
 
-      const orders = { place: ['place', 'up', 'down', 'del'], up: ['up', 'down', 'place', 'del'], down: ['down', 'up', 'place', 'del'], del: ['del', 'up', 'down', 'place'] };
+      const orders = {
+        keys: ['keys', 'place', 'up', 'down', 'del'],
+        place: ['place', 'up', 'down', 'del'],
+        up: ['up', 'down', 'place', 'del'],
+        down: ['down', 'up', 'place', 'del'],
+        del: ['del', 'up', 'down', 'place'],
+      };
       for (const role of orders[preferredRole] || orders.up) {
         const target = row.querySelector(`[data-btn-role="${role}"]:not(:disabled)`);
         if (target) return target.focus({ preventScroll: true });
@@ -889,6 +965,7 @@
         return false;
       }
       actions = candidate;
+      editingKeysIdx = null;
       showError('');
       persistAndRender();
       restoreListFocus(focusTarget);
@@ -928,7 +1005,7 @@
       if (!listEl) return;
       if (resetBtn) resetBtn.disabled = isDefaultActionList(actions);
       if (!actions.length) {
-        return listEl.replaceChildren(el('p', { class: 'sp-lookup-empty' }, 'No external lookup buttons. Add one below or reset defaults.'));
+        return listEl.replaceChildren(el('p', { class: 'sp-lookup-empty' }, 'No lookup buttons configured. Pick a preset or enter a custom URL below.'));
       }
 
       const visible = getVisibleGroups();
@@ -960,10 +1037,83 @@
                 },
               }, LOOKUP_PLACEMENTS.map((p) => el('option', { value: p.id, selected: p.id === currentPlace }, p.label)));
 
+              let keysControl;
+              if (editingKeysIdx === idx) {
+                const inA = el('input', {
+                  type: 'text', class: 'sp-input sp-lookup-key-inline', maxlength: '1', placeholder: 'A',
+                  value: action.keyA || '', autocomplete: 'off', dataset: { keyEdit: 'A' },
+                  'aria-label': `Key A for ${action.label}`,
+                });
+                const inB = el('input', {
+                  type: 'text', class: 'sp-input sp-lookup-key-inline', maxlength: '1', placeholder: 'B',
+                  value: action.keyB || '', autocomplete: 'off', dataset: { keyEdit: 'B' },
+                  'aria-label': `Key B for ${action.label}`,
+                });
+                const saveInlineKeys = () => {
+                  const check = validateShortcutKeys(inA.value, inB.value, actions, idx);
+                  if (!check.ok) {
+                    const bad = check.side === 'B' ? inB : inA;
+                    showError(check.error, bad);
+                    bad.focus();
+                    return;
+                  }
+                  const updated = { ...action };
+                  if (check.keyA) updated.keyA = check.keyA; else delete updated.keyA;
+                  if (check.keyB) updated.keyB = check.keyB; else delete updated.keyB;
+                  const candidate = actions.slice();
+                  candidate[idx] = updated;
+                  commitActionList(candidate, { actionIdx: idx, preferredRole: 'keys' });
+                };
+                const onInlineKey = (e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    saveInlineKeys();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    editingKeysIdx = null;
+                    showError('');
+                    renderSettingsList();
+                    restoreListFocus({ actionIdx: idx, preferredRole: 'keys' });
+                  }
+                };
+                [inA, inB].forEach((inp) => {
+                  inp.addEventListener('keydown', onInlineKey);
+                  inp.addEventListener('focus', () => inp.select());
+                });
+                keysControl = el('div', { class: 'sp-lookup-keys-editor' },
+                  inA, inB,
+                  el('button', {
+                    type: 'button', class: 'sp-mini-btn sp-mini-btn-primary',
+                    title: 'Save shortcut keys', 'aria-label': `Save shortcut keys for ${action.label}`,
+                    onclick: saveInlineKeys,
+                  }, '✓')
+                );
+              } else {
+                const badges = [];
+                if (action.keyA) badges.push(el('kbd', { class: 'sp-kbd sp-lookup-kbd sp-lookup-kbd-a', title: `Record A shortcut: ${action.keyA.toUpperCase()}` }, action.keyA.toUpperCase()));
+                if (action.keyB) badges.push(el('kbd', { class: 'sp-kbd sp-lookup-kbd sp-lookup-kbd-b', title: `Record B shortcut: ${action.keyB.toUpperCase()}` }, action.keyB.toUpperCase()));
+                const keySummary = [action.keyA && `A:${action.keyA.toUpperCase()}`, action.keyB && `B:${action.keyB.toUpperCase()}`].filter(Boolean).join(', ');
+                keysControl = el('button', {
+                  type: 'button',
+                  class: `sp-lookup-keys-btn${badges.length ? '' : ' is-empty'}`,
+                  dataset: { btnRole: 'keys' },
+                  title: keySummary ? `Edit shortcut keys (${keySummary})` : 'Assign shortcut keys (A / B)',
+                  'aria-label': keySummary ? `Edit shortcut keys for ${action.label} (${keySummary})` : `Assign shortcut keys for ${action.label}`,
+                  onclick: () => {
+                    editingKeysIdx = idx;
+                    showError('');
+                    renderSettingsList();
+                    listEl.querySelector(`.sp-lookup-item[data-action-idx="${idx}"] input[data-key-edit="A"]`)?.focus({ preventScroll: true });
+                  },
+                }, badges.length ? badges : 'Keys');
+              }
+
               return el('li', { class: 'sp-lookup-item', dataset: { actionIdx: String(idx) } },
                 el('span', { class: 'sp-lookup-item-icon' }, createActionGraphic(action)),
                 el('div', { class: 'sp-lookup-item-info' }, el('span', { class: 'sp-lookup-item-label', title: action.url }, action.label)),
                 el('div', { class: 'sp-lookup-item-controls' },
+                  keysControl,
                   placeSelect,
                   el('button', {
                     type: 'button', class: 'sp-mini-btn', dataset: { btnRole: 'up' }, disabled: upDisabled,
@@ -982,6 +1132,7 @@
                     title: 'Remove', 'aria-label': `Remove ${action.label}`,
                     onclick: () => {
                       actions.splice(idx, 1);
+                      editingKeysIdx = null;
                       showError('');
                       persistAndRender();
                       restoreListFocus({ place: placeId, subIdx, preferredRole: 'del' });
@@ -1061,18 +1212,32 @@
         showError(urlCheck.error, urlInput);
         return urlInput?.focus();
       }
-      const entry = sanitizeAction({ label, icon: selectedIcon, glyph: selectedGlyph, place: placeSel?.value || 'record', url: urlCheck.url });
+      const keyCheck = validateShortcutKeys(keyAInput?.value, keyBInput?.value, actions);
+      if (!keyCheck.ok) {
+        const badKey = keyCheck.side === 'B' ? keyBInput : keyAInput;
+        showError(keyCheck.error, badKey);
+        return badKey?.focus();
+      }
+      const entry = sanitizeAction({
+        label, icon: selectedIcon, glyph: selectedGlyph,
+        place: placeSel?.value || 'record',
+        keyA: keyCheck.keyA, keyB: keyCheck.keyB,
+        url: urlCheck.url,
+      });
       if (!entry) return showError('Invalid lookup button configuration.', urlInput);
       const nextSerialized = serializeActionsParam([...actions, entry]);
       if (nextSerialized && nextSerialized.length > MAX_ACTIONS_PARAM_LEN) {
         return showError(`Lookup buttons exceed URL limit (${MAX_ACTIONS_PARAM_LEN} characters).`, urlInput);
       }
       actions.push(entry);
+      editingKeysIdx = null;
       persistAndRender();
       closePicker(false);
       if (presetSel) presetSel.value = '';
       if (labelInput) labelInput.value = '';
       if (urlInput) urlInput.value = '';
+      if (keyAInput) keyAInput.value = '';
+      if (keyBInput) keyBInput.value = '';
       if (placeSel) placeSel.value = 'record';
       selectedIcon = 'link';
       selectedGlyph = '';
@@ -1084,15 +1249,15 @@
     });
 
     resetBtn?.addEventListener('click', () => {
-      actions = cloneDefaults();
+      actions = [];
+      editingKeysIdx = null;
       showError('');
       persistAndRender();
       presetSel?.focus({ preventScroll: true });
     });
 
     renderSettingsList();
-    if (loaded.hasCustom) renderRecordActions();
-    delete document.documentElement.dataset.actionsPending;
+    renderRecordActions();
     if (listEl && SameplaceState.getParam('actions') !== null) {
       SameplaceState.setParams({ actions: serializeActionsParam(actions) });
     }
@@ -1369,19 +1534,22 @@
   }
 
   window.SameplaceUI = {
-    hasOpenPopover: () => Boolean(getOpenPopover() || document.querySelector('#sp-ml-layers-panel:not([hidden])')),
+    hasOpenPopover: () => Boolean(getOpenPopover()),
     openGuide: () => window.open(document.querySelector('[data-guide-link]')?.href || DEFAULT_GUIDE_URL, '_blank', 'noopener,noreferrer'),
     toggleSatellite: () => window.SameplaceMap?.toggleSatellite(),
     recenterMap: (animate = true) => window.SameplaceMap?.recenter(animate),
-    openMapsFor(recordIndex) {
+    hasLookupShortcut(rawKey) {
+      const k = String(rawKey || '').toLowerCase();
+      return SHORTCUT_KEY_RE.test(k) && !RESERVED_SHORTCUT_KEYS.has(k) && configuredShortcutKeys.has(k);
+    },
+    handleLookupShortcut(rawKey) {
+      const k = String(rawKey || '').toLowerCase();
+      if (!this.hasLookupShortcut(k)) return false;
       const layout = document.getElementById('sp-workspace')?.dataset.layout || 'horizontal';
       const viewClass = layout === 'horizontal' ? 'sp-view-horizontal' : 'sp-view-vertical';
-      const link =
-        document.querySelector(`.${viewClass} .sp-rec-actions[data-rec-num="${recordIndex}"] a.sp-icon-link`) ||
-        document.querySelector(`.${viewClass} [data-rec-num="${recordIndex}"] .sp-cell-actions a.sp-icon-link`) ||
-        document.querySelector(`.sp-rec-actions[data-rec-num="${recordIndex}"] a.sp-icon-link`) ||
-        document.querySelector(`[data-rec-num="${recordIndex}"] .sp-cell-actions a.sp-icon-link`);
+      const link = document.querySelector(`.${viewClass} a.sp-icon-link[data-shortcut-key="${k}"]`);
       if (link?.href) window.open(link.href, '_blank', 'noopener,noreferrer');
+      return true;
     },
     focusNotes: () => document.getElementById('label-notes')?.focus(),
   };

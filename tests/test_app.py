@@ -175,6 +175,14 @@ def test_buildings_pair_url_unchanged(tmp_path):
     html = resp.get_data(as_text=True)
     for places_only in ("places-settings-popover", "places.css", "places_ui.js", "places_map.js"):
         assert places_only not in html
+    assert 'href="/buildings/review"' in html
+
+    # Buildings review mode still renders cleanly without attr_table.html
+    assert client.post("/buildings/store-label", data={"id_existing": id_existing, "id_new": id_new, "label": "yes"}).status_code == 303
+    rev_resp = client.get("/buildings/review")
+    assert rev_resp.status_code == 200
+    rev_html = rev_resp.get_data(as_text=True)
+    assert "Match (1:0)" in rev_html and "attr_table" not in rev_html and "Search Google Maps" not in rev_html
 
 
 def test_haversine_distance_and_formatting():
@@ -195,7 +203,7 @@ def test_haversine_distance_and_formatting():
 
 
 def test_compare_place_attrs_normalizes_phones_and_urls():
-    from sameplace.app import _compare_place_attrs, _parse_urls
+    from sameplace.places_ui import compare_place_attrs, parse_urls
 
     a = {
         "name": "Kangaroo Express",
@@ -221,18 +229,18 @@ def test_compare_place_attrs_normalizes_phones_and_urls():
         "operating_status": "open",
         "provider": "DAC",
     }
-    status = _compare_place_attrs(a, b)
+    status = compare_place_attrs(a, b)
     assert status["name"] == "diff"
     assert status["address"] == "same"
     assert status["phone"] == "same"
     assert status["website"] == "same"
     assert status["socials"] == "both_missing"
     assert status["email"] == "same"
-    assert _compare_place_attrs({**a, "email": "a@example.com"}, {**b, "email": "b@example.com"})["email"] == "diff"
-    assert _compare_place_attrs({**a, "email": "—"}, {**b, "email": "—"})["email"] == "both_missing"
+    assert compare_place_attrs({**a, "email": "a@example.com"}, {**b, "email": "b@example.com"})["email"] == "diff"
+    assert compare_place_attrs({**a, "email": "—"}, {**b, "email": "—"})["email"] == "both_missing"
 
     # Non-http(s) URLs are rejected
-    assert _parse_urls("javascript:alert(1), https://example.com/a") == [
+    assert parse_urls("javascript:alert(1), https://example.com/a") == [
         {"href": "https://example.com/a", "label": "example.com/a", "raw": "https://example.com/a"}
     ]
 
@@ -267,14 +275,11 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'class="copy-button sp-cell-copy"',
         'data-copy-text="https://example.com"',
         'data-copy-text="https://www.facebook.com/a, https://www.instagram.com/a"',
-        '&amp;op=translate',
         'class="sp-rec-cell-inner"',
         'class="sp-vhead-inner"',
         'class="sp-rec-actions"',
         '<span class="sp-vhead-label">Record A</span>',
         '<span class="sp-vhead-label">Record B</span>',
-        'aria-label="Open Record A in Google Maps"',
-        'aria-label="Open Street View at Record B"',
         'aria-label="Copy Record A name"',
         'aria-label="Copy Record B address"',
         'popovertarget="places-settings-popover"',
@@ -298,7 +303,11 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'maplibre-gl@6.23.1/dist/maplibre-gl.css',
         '<script type="module" src="/static/js/places_map.js">',
         'data-label="renamed_rebranded"',
+        'data-label="moved"',
         'data-label="unsure"',
+        '<kbd class="sp-kbd">R</kbd>',
+        '<kbd class="sp-kbd">M</kbd>',
+        '<kbd class="sp-kbd">U</kbd>',
         'id="sp-lookup-list"',
         'id="sp-lookup-add-form"',
         'id="sp-lookup-preset"',
@@ -311,8 +320,11 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'id="sp-picker-tab-emoji"',
         'id="sp-emoji-input"',
         'id="sp-lookup-url"',
+        'id="sp-lookup-key-a"',
+        'id="sp-lookup-key-b"',
         'placeholder="https://example.com/?q={name} {address}"',
         'id="sp-lookup-reset"',
+        '>Clear all<',
         '<link rel="icon" type="image/svg+xml" href="/static/favicon.svg"',
         'data-preserve-state class="sp-brand"',
         'class="sp-cell-tools"',
@@ -361,6 +373,13 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
     assert 'data-label="uncertain"' not in page
     assert 'data-label="renamed"' not in page
     assert 'data-layout-mode="overlay"' not in page
+    assert "sp-mode-switch" not in page
+    assert 'href="/places/review"' not in page
+    assert "sp-review-mode-tag" not in page
+    assert "google.com/maps" not in page
+    assert "translate.google.com" not in page
+    assert "btn-secondary" not in page
+    assert "actionsPending" not in page
     assert 'class="copy-tip"' not in page
     assert 'id="sp-lookup-glyph"' not in page
 
@@ -476,7 +495,7 @@ def test_places_reloaded_empty_notes_do_not_prefill_nan(pairs_path):
     assert "alice: nan" not in review
 
 
-def test_places_ui_missing_name_omits_translate_and_copy(write_pairs):
+def test_places_ui_missing_fields_omit_copy_and_have_no_default_lookups(write_pairs):
     from tests.conftest import pair, place
 
     rows = [
@@ -494,26 +513,49 @@ def test_places_ui_missing_name_omits_translate_and_copy(write_pairs):
     client = app.test_client()
     assert client.post("/start-session", data={"username": "alice", "labelmode": "remaining", "dataset": "missing"}).status_code == 200
 
-    # Record A missing name, but has address -> Google Maps & Web Search remain rendered, Translate omitted
+    # Provider-neutral defaults: zero lookup links rendered out of the box; copy omitted on missing cells
     page = client.get(pair_url(app, ("cand-1", "meta", "base-1", "osm"))).get_data(as_text=True)
-    assert 'aria-label="Open Record A in Google Maps"' in page
-    assert 'aria-label="Web search Record A"' in page
-    assert 'aria-label="Open Street View at Record A"' in page
-    assert 'aria-label="Translate Record A name"' not in page
+    assert 'class="sp-icon-link"' not in page
     assert 'aria-label="Copy Record A name"' not in page
     assert 'aria-label="Copy Record A email"' not in page
-    assert 'aria-label="Translate Record B name"' in page
     assert 'aria-label="Copy Record B name"' in page
     assert 'aria-label="Copy Record B email"' in page
 
-    # Record A missing BOTH name and address -> Google Maps, Web Search & Translate omitted, Street View remains
     page2 = client.get(pair_url(app, ("cand-2", "meta", "base-2", "osm"))).get_data(as_text=True)
-    assert 'aria-label="Open Record A in Google Maps"' not in page2
-    assert 'aria-label="Web search Record A"' not in page2
-    assert 'aria-label="Translate Record A name"' not in page2
-    assert 'aria-label="Open Street View at Record A"' in page2
-    assert 'aria-label="Open Record B in Google Maps"' in page2
-    assert 'aria-label="Web search Record B"' in page2
+    assert 'class="sp-icon-link"' not in page2
+    assert 'aria-label="Copy Record A address"' not in page2
+    assert 'aria-label="Copy Record B address"' in page2
+
+
+def test_places_filtered_queue_progress_is_truthful(write_pairs):
+    from tests.conftest import NO_MATCH, pair, place
+
+    rows = [
+        pair(place(f"c{i}", "meta", 13.40 + i * 0.01, 52.52, f"Place {i}"), dict(id=f"b{i}", dataset="osm", lon=13.4001 + i * 0.01, lat=52.5201, name=f"Base {i}"))
+        for i in range(4)
+    ]
+    path = write_pairs(rows=rows, name="filtered.parquet")
+    app = create_app(str(path), annotation_redundancy=1, consensus_margin=1)
+    S = app.state_handler.get("filtered")
+    k0 = ("c0", "meta", "b0", "osm")
+    # 1 conflicting pair out of 4 total pairs
+    S.add_result(k0, MATCH, "alice", "")
+    S.add_result(k0, NO_MATCH, "bob", "")
+
+    client = app.test_client()
+    assert client.post("/start-session", data={"username": "carol", "labelmode": "resolve-inconsistencies", "dataset": "filtered"}).status_code == 200
+    page = client.get("/places/label", follow_redirects=True).get_data(as_text=True)
+    assert "1 left to resolve" in page
+    assert "1/4 labeled" in page
+    assert "3/4" not in page
+    assert "sp-progress-bar" not in page
+
+    # Cross-validate mode also uses truthful filtered queue copy
+    assert client.post("/start-session", data={"username": "carol", "labelmode": "cross-validate", "dataset": "filtered"}).status_code == 200
+    cv_page = client.get("/places/label", follow_redirects=True).get_data(as_text=True)
+    assert "1 left to cross-validate" in cv_page
+    assert "3/4" not in cv_page
+    assert "sp-progress-bar" not in cv_page
 
 
 def test_places_ui_state_url_params_preserved_across_redirects(app, client):
@@ -756,6 +798,9 @@ def test_places_review_and_tutorial_render_cleanly(app, client):
     ).get_data(as_text=True)
     assert "Moved" in review
     assert "confirmed relocation" in review
+    assert 'data-verdict="moved"' in review
+    assert '<span class="sp-review-mode-tag">Review</span>' in review
+    assert "sp-mode-switch" not in review
     assert 'id="places-settings-popover"' in review
     assert 'data-layout-mode="horizontal"' in review
     assert 'data-layout-mode="vertical"' in review

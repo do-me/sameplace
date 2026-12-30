@@ -46,16 +46,16 @@ const ESRI_HYBRID_STYLE = rasterStyle([
 const OSM_RASTER_STYLE = rasterStyle([['osm_raster', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', 19, OSM_ATTR]]);
 
 const BASEMAPS = [
-  { id: 'osm-vector', name: 'OSM Vector', group: 'Vector', kind: 'street', style: 'https://vector.openstreetmap.org/styles/shortbread/colorful.json' },
-  { id: 'openfreemap-liberty', name: 'OpenFreeMap Liberty', group: 'Vector', kind: 'street', style: 'https://tiles.openfreemap.org/styles/liberty' },
-  { id: 'openfreemap-bright', name: 'OpenFreeMap Bright', group: 'Vector', kind: 'street', style: 'https://tiles.openfreemap.org/styles/bright' },
-  { id: 'openfreemap-positron', name: 'OpenFreeMap Positron', group: 'Vector', kind: 'street', style: 'https://tiles.openfreemap.org/styles/positron' },
-  { id: 'versatiles-colorful', name: 'VersaTiles Colorful', group: 'Vector', kind: 'street', style: 'https://tiles.versatiles.org/assets/styles/colorful/style.json' },
-  { id: 'carto-voyager', name: 'CARTO Voyager', group: 'Vector', kind: 'street', style: 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json' },
-  { id: 'esri-satellite', name: 'Esri Satellite', group: 'Imagery & Raster', kind: 'satellite', style: ESRI_SATELLITE_STYLE },
-  { id: 'esri-hybrid', name: 'Satellite + Labels', group: 'Imagery & Raster', kind: 'satellite', style: ESRI_HYBRID_STYLE },
-  { id: 'osm-raster', name: 'OSM Standard (Raster)', group: 'Imagery & Raster', kind: 'street', style: OSM_RASTER_STYLE },
-  { id: 'arcgis-3d-terrain', name: 'Satellite + 3D Terrain', group: 'Imagery & Raster', kind: 'satellite', style: 'https://gist.githubusercontent.com/do-me/c67c3e101d9ade662c4986bb03e1f309/raw/661a6000de28d034384618ddd407479f91836703/style.json' },
+  { id: 'osm-vector', name: 'OSM Vector', kind: 'street', style: 'https://vector.openstreetmap.org/styles/shortbread/colorful.json' },
+  { id: 'openfreemap-liberty', name: 'OpenFreeMap Liberty', kind: 'street', style: 'https://tiles.openfreemap.org/styles/liberty' },
+  { id: 'openfreemap-bright', name: 'OpenFreeMap Bright', kind: 'street', style: 'https://tiles.openfreemap.org/styles/bright' },
+  { id: 'openfreemap-positron', name: 'OpenFreeMap Positron', kind: 'street', style: 'https://tiles.openfreemap.org/styles/positron' },
+  { id: 'versatiles-colorful', name: 'VersaTiles Colorful', kind: 'street', style: 'https://tiles.versatiles.org/assets/styles/colorful/style.json' },
+  { id: 'carto-voyager', name: 'CARTO Voyager', kind: 'street', style: 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json' },
+  { id: 'esri-satellite', name: 'Esri Satellite', kind: 'satellite', style: ESRI_SATELLITE_STYLE },
+  { id: 'esri-hybrid', name: 'Satellite + Labels', kind: 'satellite', style: ESRI_HYBRID_STYLE },
+  { id: 'osm-raster', name: 'OSM Standard (Raster)', kind: 'street', style: OSM_RASTER_STYLE },
+  { id: 'arcgis-3d-terrain', name: 'Satellite + 3D Terrain', kind: 'satellite', style: 'https://gist.githubusercontent.com/do-me/c67c3e101d9ade662c4986bb03e1f309/raw/661a6000de28d034384618ddd407479f91836703/style.json' },
 ];
 const BUILTIN_IDS = new Set([...BASEMAPS.map((b) => b.id), 'custom-url']);
 
@@ -102,7 +102,7 @@ function makeCustomEntry(raw, usedIds) {
   if (!id || !STYLE_ID_RE.test(id) || BUILTIN_IDS.has(id) || usedIds.has(id)) return null;
   if (!name || !kind || !isSafeStyleUrl(url)) return null;
   usedIds.add(id);
-  return { id, name, kind, group: kind === 'satellite' ? 'Imagery & Raster' : 'Vector', style: url, url, custom: true };
+  return { id, name, kind, style: url, url, custom: true };
 }
 
 function loadUrlCustomStyles() {
@@ -479,16 +479,7 @@ async function initPlacesMap(container) {
   recenterWrap.innerHTML = `
     <button type="button" class="sp-ml-icon-btn" id="sp-ml-recenter" title="Recenter on pair (C)" aria-label="Recenter map on pair">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v4M12 18v4M2 12h4M18 12h4"></path></svg>
-    </button>
-    <div class="sp-ml-layer-wrap">
-      <button type="button" class="sp-ml-icon-btn" id="sp-ml-layers-btn" title="Switch basemap style" aria-label="Switch basemap layers" aria-expanded="false" aria-haspopup="true">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"></polygon><polyline points="2 17 12 22 22 17"></polyline><polyline points="2 12 12 17 22 12"></polyline></svg>
-      </button>
-      <div class="sp-ml-layers-panel" id="sp-ml-layers-panel" hidden>
-        <div class="sp-ml-layers-head">Basemap</div>
-        <div class="sp-ml-layers-list" id="sp-ml-layers-list"></div>
-      </div>
-    </div>`;
+    </button>`;
   map.addControl({ onAdd: () => recenterWrap, onRemove: () => recenterWrap.remove() }, 'top-right');
 
   const t = latLonToTile(midLat, midLon, 15);
@@ -503,35 +494,8 @@ async function initPlacesMap(container) {
   quickToggle.innerHTML = '<span class="sp-gmaps-thumb" id="sp-gmaps-thumb"></span><span class="sp-gmaps-label" id="sp-gmaps-label">Satellite</span>';
   container.appendChild(quickToggle);
 
-  const layersBtn = recenterWrap.querySelector('#sp-ml-layers-btn');
-  const layersPanel = recenterWrap.querySelector('#sp-ml-layers-panel');
-  const layersList = recenterWrap.querySelector('#sp-ml-layers-list');
   const thumbEl = quickToggle.querySelector('#sp-gmaps-thumb');
   const thumbLabel = quickToggle.querySelector('#sp-gmaps-label');
-
-  function closeLayersPanel() {
-    layersPanel.hidden = true;
-    layersBtn.setAttribute('aria-expanded', 'false');
-  }
-
-  function renderLayerList() {
-    layersList.replaceChildren(
-      ...['Vector', 'Imagery & Raster'].flatMap((grp) => [
-        dom('div', { class: 'sp-ml-layers-group' }, grp),
-        ...allBasemaps().filter((b) => b.group === grp).map((b) =>
-          dom('button', {
-            type: 'button',
-            class: `sp-ml-layer-opt${activeEntry.id === b.id ? ' is-active' : ''}`,
-            dataset: { styleId: b.id },
-            onclick: () => {
-              applyStyle(b.id, true);
-              closeLayersPanel();
-            },
-          }, dom('span', { class: 'sp-ml-layer-dot', 'aria-hidden': 'true' }), dom('span', null, b.name))
-        ),
-      ])
-    );
-  }
 
   function updateQuickToggle() {
     const showingSat = activeEntry.kind === 'satellite';
@@ -544,10 +508,7 @@ async function initPlacesMap(container) {
     quickToggle.setAttribute('aria-label', `${visibleLabel}: switch to ${targetName}`);
   }
 
-  syncInteractiveControls = () => {
-    renderLayerList();
-    updateQuickToggle();
-  };
+  syncInteractiveControls = updateQuickToggle;
 
   function toggleSatellite() {
     applyStyle(activeEntry.kind === 'satellite' ? mapState.defaultThematicId : mapState.defaultSatelliteId, true);
@@ -584,21 +545,6 @@ async function initPlacesMap(container) {
 
   recenterWrap.querySelector('#sp-ml-recenter').addEventListener('click', () => fitToPair(true));
   quickToggle.addEventListener('click', toggleSatellite);
-  layersBtn.addEventListener('click', () => {
-    const willOpen = layersPanel.hidden;
-    layersPanel.hidden = !willOpen;
-    layersBtn.setAttribute('aria-expanded', String(willOpen));
-  });
-  document.addEventListener('click', (e) => {
-    if (!layersPanel.hidden && !recenterWrap.contains(e.target)) closeLayersPanel();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !layersPanel.hidden) {
-      e.preventDefault();
-      closeLayersPanel();
-      layersBtn.focus({ preventScroll: true });
-    }
-  });
 
   syncInteractiveControls();
 

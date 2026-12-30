@@ -287,6 +287,45 @@ class State:
         user_counts["kappa"] = self.kappa
         return user_counts.reset_index().to_dict(orient="records")
 
+    def get_user_stats(
+        self,
+        username: Optional[str],
+        top_labelers: Optional[List[Dict]] = None,
+    ) -> Optional[Dict]:
+        """Return vote count and Cohen's kappa for a single annotator (even outside top 5)."""
+        if not username:
+            return None
+        for entry in top_labelers or []:
+            if entry.get("username") == username:
+                return {
+                    "username": username,
+                    "count": int(entry.get("count", 0)),
+                    "kappa": entry.get("kappa", float("nan")),
+                }
+        unique = self._unique_results(include_unsure=True)
+        count = int((unique["username"] == username).sum()) if not unique.empty else 0
+        kappa = self._inter_annotator_agreement({username}).get(username, float("nan")) if count > 0 else float("nan")
+        return {"username": username, "count": count, "kappa": kappa}
+
+    def get_user_vote(self, key: PairKey, username: Optional[str]) -> Optional[tuple[str, str]]:
+        """Return (label_code, note_text) for the user's latest vote on key, or None."""
+        if not username:
+            return None
+        target = tuple(key)
+        for res in reversed(self.results):
+            if self._result_key(res) == target and res.get("username") == username:
+                vote_code = res.get(self.label_col)
+                if vote_code:
+                    raw_note = res.get("notes")
+                    note_text = "" if pd.isna(raw_note) else str(raw_note)
+                    return vote_code, note_text
+                break
+        return None
+
+    def get_labeled_pair_count(self) -> int:
+        """Return the number of distinct pairs with at least one recorded vote."""
+        return len(self._labeled_pairs())
+
     def store_results(self) -> None:
         """
         Save all labeled candidate pairs to disk as a CSV file.

@@ -16,13 +16,10 @@ import waitress
 from werkzeug.routing import BaseConverter
 
 
-from urllib.parse import urlsplit
-
-from sameplace.place_pairs import MISSING
 from sameplace.state import PLACES_LABELS, State
 from sameplace.state_handler import StateHandler
 from sameplace.utils import force_empty_dir
-from sameplace import map, spatial
+from sameplace import map, places_ui
 
 bp = Blueprint("labeling", __name__)
 executor = Executor()
@@ -120,7 +117,7 @@ def add_server_timing(resp):
 def handle_missing_dataset(error):
     current_app.logger.info("No dataset selected. Redirecting to landing page.")
     if getattr(g, "ft", None) == "places":
-        return redirect(url_for("labeling.home_pair", ft="places", **_ui_state_params(request.args)))
+        return redirect(url_for("labeling.home_pair", ft="places", **places_ui.ui_state_params(request.args)))
     return redirect("/")
 
 
@@ -153,18 +150,18 @@ def add_ft(endpoint, values):
 
 @bp.app_context_processor
 def inject_helpers():
-    # Helper func for templates
+    # Helper func and shared label display names for templates
     def feature_url(endpoint, **kwargs):
         return url_for(endpoint, **kwargs)
 
-    return dict(feature_url=feature_url)
+    return dict(feature_url=feature_url, places_label_display=places_ui.PLACES_LABEL_DISPLAY)
 
 
 @bp.get("/")
 def root():
     ft = current_app.config.get("DEFAULT_FEATURE_TYPE")
     if ft in ["buildings", "places"]:
-        params = _ui_state_params(request.args) if ft == "places" else {}
+        params = places_ui.ui_state_params(request.args) if ft == "places" else {}
         return redirect(url_for("labeling.home_pair", ft=ft, **params), code=302)
 
     return render_template("index.html"), 200
@@ -178,14 +175,7 @@ def home_pair():
         map.create_buildings_pair_tutorial_html(fp)
         return render_template("tutorial_buildings_pair.html", map_file=fp.name, datasets=datasets), 200
     else:  # places
-        tutorial_map = {
-            "a": {"lat": 18.44785, "lon": -66.07627, "name": "Cafe Del Sol", "taxonomy": "coffee_shop", "provider": "meta"},
-            "b": {"lat": 18.44783, "lon": -66.07578, "name": "Café del Sol", "taxonomy": "cafe", "provider": "osm"},
-            "distance_m": 52,
-            "distance_label": "52 m",
-            "interactive": False,
-        }
-        return render_template("tutorial_places_pair.html", tutorial_map=tutorial_map, datasets=datasets), 200
+        return render_template("tutorial_places_pair.html", tutorial_map=places_ui.tutorial_map_config(), datasets=datasets), 200
 
 
 @bp.get("/<ft:ft>/batch")
@@ -276,7 +266,7 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
 
     if path[0] is None and mode != "review":
         # Show the pair under its own URL, so going back in the browser history returns to this pair
-        return redirect(url_for("labeling.label_pair", **_pair_path(S, key), **_ui_state_params(request.args)), code=302)
+        return redirect(url_for("labeling.label_pair", **_pair_path(S, key), **places_ui.ui_state_params(request.args)), code=302)
 
     subsequent_key = S.get_next_pair(mode, username, i=idx+1)
     user_stats = S.get_top_labelers()
@@ -293,17 +283,17 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
             executor.submit(map.create_buildings_pair_html, S, subsequent_key, next_fp)
     else:
         attr = S.get_candidate_attr(key)
-        pair_context = _places_pair_context(S, key, attr, username, mode, dataset, user_stats)
+        pair_context = places_ui.build_pair_context(S, key, attr, username, mode, dataset, user_stats)
         map_file = None
 
     if mode == "review":
         label, counts, notes = S.get_labeling_details(key)
         review_counts = [
-            {"value": v, "label": _label_name(v), "count": counts.get(v, 0)}
+            {"value": v, "label": places_ui.label_name(v), "count": counts.get(v, 0)}
             for v in PLACES_LABELS
         ] if g.ft == "places" else []
         relabel_url = (
-            url_for("labeling.label_pair", **_pair_path(S, key), **_ui_state_params(request.args))
+            url_for("labeling.label_pair", **_pair_path(S, key), **places_ui.ui_state_params(request.args))
             if g.ft == "places"
             else url_for("labeling.label_pair", idx=idx)
         )
@@ -311,9 +301,9 @@ def _render_pair(idx: int = 0, path: tuple = (None, None), mode: str = None) -> 
             "labeling_review_pair.html",
             idx=idx,
             label_code=label or "",
-            label_name=_label_name(label) if label else "No consensus",
-            label_text=_summarize_labels(counts, label),
-            label_notes=_format_notes(notes),
+            label_name=places_ui.label_name(label, g.ft) if label else "No consensus",
+            label_text="" if g.ft == "places" else _summarize_labels(counts),
+            label_notes=places_ui.format_notes(notes),
             review_counts=review_counts,
             relabel_url=relabel_url,
             has_prev=idx > 0,
@@ -407,7 +397,7 @@ def store_label() -> Response:
     except ValueError as e:
         return str(e), 400
     next_key = S.get_next_pair(mode, username)
-    ui_params = _ui_state_params(request.args) or _ui_state_params(request.form)
+    ui_params = places_ui.ui_state_params(request.args) or places_ui.ui_state_params(request.form)
     next_url = url_for("labeling.label_pair", **_pair_path(S, next_key), **ui_params)
 
     return redirect(next_url, code=303)
@@ -525,14 +515,8 @@ def _map_file_name(ft: str, dataset: str, key: tuple) -> str:
     return f"{ft}_pair_{dataset}_{digest}.html"
 
 
-def _summarize_labels(counts: dict, label: Optional[str]) -> str:
-    """
-    Summarize the label counts into a human-readable string.
-    """
-    if g.ft == "places":
-        summary = ", ".join(f"{_label_name(value)} {counts.get(value, 0)}" for value in PLACES_LABELS)
-        return f"{_label_name(label) if label else 'No consensus'} ({summary})"
-
+def _summarize_labels(counts: dict) -> str:
+    """Summarize Buildings yes/no vote counts into a human-readable string."""
     yes = counts.get("yes", 0)
     no = counts.get("no", 0)
 
@@ -544,316 +528,3 @@ def _summarize_labels(counts: dict, label: Optional[str]) -> str:
         majority = "Unsure"
 
     return f"{majority} ({yes}:{no})"
-
-
-PLACES_LABEL_DISPLAY = {
-    "match": "Match",
-    "no_match": "No match",
-    "renamed_rebranded": "Renamed / Rebranded",
-    "moved": "Moved",
-    "unsure": "Unsure",
-}
-
-
-def _label_name(label: str) -> str:
-    if getattr(g, "ft", None) == "places" and label in PLACES_LABEL_DISPLAY:
-        return PLACES_LABEL_DISPLAY[label]
-    return label.replace("_", " ").capitalize()
-
-
-def _format_notes(notes: dict) -> str:
-    """
-    Format labeling notes for display.
-    """
-    return "\n".join(
-        f"{u}: {n}"
-        for u, n in notes.items()
-        if not pd.isna(n) and str(n).strip()
-    )
-
-
-_RECT_RE = re.compile(r"[0-9]{1,5},[0-9]{1,5},[0-9]{1,5},[0-9]{1,5}")
-_BASEMAP_ID_RE = re.compile(r"[a-z0-9-]{1,64}")
-_HEX_COLOR_RE = re.compile(r"[0-9a-fA-F]{6}")
-
-
-def _is_valid_style_param(style: str) -> bool:
-    if not style or len(style) > 500:
-        return False
-    if _BASEMAP_ID_RE.fullmatch(style):
-        return True
-    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in style):
-        return False
-    try:
-        parsed = urlsplit(style)
-    except ValueError:
-        return False
-    return parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc and parsed.hostname)
-
-
-def _ui_state_params(mapping) -> Dict[str, str]:
-    """Extract validated UI query params for cross-navigation forwarding."""
-    if not mapping:
-        return {}
-    out: Dict[str, str] = {}
-
-    view = (mapping.get("view") or "").strip()
-    if view == "vertical":
-        out["view"] = "vertical"
-
-    if (mapping.get("float") or "").strip() == "1":
-        out["float"] = "1"
-
-    if out.get("float") == "1":
-        rect = (mapping.get("rect") or "").strip()
-        if rect and _RECT_RE.fullmatch(rect):
-            out["rect"] = rect
-    else:
-        split = (mapping.get("split") or "").strip()
-        if split:
-            try:
-                val = float(split)
-                if 20 <= val <= 82:
-                    out["split"] = f"{val:g}"
-            except ValueError:
-                pass
-
-    style = (mapping.get("style") or "").strip()
-    if _is_valid_style_param(style):
-        out["style"] = style
-
-    for key in ("thematic", "satellite"):
-        val = (mapping.get(key) or "").strip()
-        if val and _BASEMAP_ID_RE.fullmatch(val):
-            out[key] = val
-
-    if (mapping.get("hl") or "").strip() == "0":
-        out["hl"] = "0"
-
-    hl_color = (mapping.get("hl_color") or "").strip()
-    if hl_color and _HEX_COLOR_RE.fullmatch(hl_color):
-        out["hl_color"] = hl_color.lower()
-
-    if (mapping.get("pin") or "").strip() == "1":
-        out["pin"] = "1"
-
-    for key in ("actions", "styles"):
-        raw = (mapping.get(key) or "").strip()
-        if raw and len(raw) <= 4096:
-            try:
-                if isinstance(json.loads(raw), list):
-                    out[key] = raw
-            except ValueError:
-                pass
-
-    return out
-
-
-def _current_user_stats(S: State, username: Optional[str], user_stats: Optional[List[Dict]]) -> Optional[Dict]:
-    """Return count and Cohen's kappa for the active annotator, even if outside top 5."""
-    if not username:
-        return None
-    for entry in user_stats or []:
-        if entry.get("username") == username:
-            return {
-                "username": username,
-                "count": int(entry.get("count", 0)),
-                "kappa": entry.get("kappa", float("nan")),
-            }
-    unique = S._unique_results(include_unsure=True)
-    count = int((unique["username"] == username).sum()) if not unique.empty else 0
-    kappa = S._inter_annotator_agreement({username}).get(username, float("nan")) if count > 0 else float("nan")
-    return {"username": username, "count": count, "kappa": kappa}
-
-
-def _clean_attr(value) -> str:
-    return "" if value in (None, "", MISSING) else str(value).strip()
-
-
-def _places_pair_context(
-    S: State,
-    key: tuple,
-    attr: List[Dict],
-    username: Optional[str],
-    mode: Optional[str],
-    dataset: Optional[str],
-    user_stats: Optional[List[Dict]] = None,
-) -> Dict:
-    """Build structured presentation metadata for the places pair-comparison UI."""
-    geom_a, geom_b = S.data.geometries(key)
-    loc_a, loc_b = geom_a.centroid, geom_b.centroid
-    distance_m = spatial.haversine_distance_m(loc_a, loc_b)
-
-    attr_a, attr_b = attr[0], attr[1]
-    id_b, provider_b, id_a, provider_a = key
-
-    total_pairs = len(S.pairs)
-    n_left = S.get_n_left(mode, username) if mode else 0
-    done_pairs = max(0, total_pairs - n_left) if mode != "review" else n_left
-    progress_pct = round((done_pairs / total_pairs) * 100) if total_pairs else 0
-
-    user_vote = None
-    user_note = ""
-    if username:
-        for res in reversed(S.results):
-            if S._result_key(res) == tuple(key) and res.get("username") == username:
-                vote_code = res.get(S.label_col)
-                if vote_code:
-                    user_vote = {
-                        "code": vote_code,
-                        "label": PLACES_LABEL_DISPLAY.get(vote_code, vote_code),
-                    }
-                    raw_note = res.get("notes")
-                    user_note = "" if pd.isna(raw_note) else str(raw_note)
-                break
-
-    def _record_lookup(rec, loc):
-        return {
-            "name": _clean_attr(rec.get("name")),
-            "address": _clean_attr(rec.get("address")),
-            "taxonomy": _clean_attr(rec.get("taxonomy")).replace("_", " "),
-            "phone": _clean_attr(rec.get("phone")),
-            "website": _clean_attr(rec.get("website")),
-            "socials": _clean_attr(rec.get("socials")),
-            "email": _clean_attr(rec.get("email")),
-            "brand": _clean_attr(rec.get("brand")),
-            "lat": f"{loc.y:.6f}",
-            "lon": f"{loc.x:.6f}",
-        }
-
-    def _map_record(rec, loc):
-        return {
-            "lat": round(loc.y, 6),
-            "lon": round(loc.x, 6),
-            "name": _clean_attr(rec.get("name")),
-            "taxonomy": _clean_attr(rec.get("taxonomy")),
-            "provider": _clean_attr(rec.get("provider")),
-        }
-
-    return {
-        "distance_m": round(distance_m),
-        "distance_label": spatial.format_distance(distance_m),
-        "distance_far": distance_m >= 300,
-        "map_config": {
-            "a": _map_record(attr_a, loc_a),
-            "b": _map_record(attr_b, loc_b),
-            "distance_m": round(distance_m),
-            "distance_label": spatial.format_distance(distance_m),
-            "interactive": True,
-        },
-        "record_id_a": id_a,
-        "record_id_b": id_b,
-        "provider_a": provider_a,
-        "provider_b": provider_b,
-        "websites_a": _parse_urls(attr_a.get("website")),
-        "websites_b": _parse_urls(attr_b.get("website")),
-        "socials_a": _parse_urls(attr_a.get("socials")),
-        "socials_b": _parse_urls(attr_b.get("socials")),
-        "lookup_records": {
-            "A": _record_lookup(attr_a, loc_a),
-            "B": _record_lookup(attr_b, loc_b),
-        },
-        "field_status": _compare_place_attrs(attr_a, attr_b),
-        "total_pairs": total_pairs,
-        "done_pairs": done_pairs,
-        "progress_pct": progress_pct,
-        "current_user": username or "",
-        "current_user_stats": _current_user_stats(S, username, user_stats),
-        "current_dataset": dataset or "",
-        "current_mode": mode or "",
-        "user_vote": user_vote,
-        "user_note": user_note,
-    }
-
-
-def _parse_urls(raw) -> List[Dict[str, str]]:
-    if raw in (None, "", MISSING):
-        return []
-    items = []
-    for part in str(raw).split(","):
-        token = part.strip()
-        if not token:
-            continue
-        if "://" in token:
-            parsed = urlsplit(token)
-            if parsed.scheme.lower() not in ("http", "https"):
-                continue
-            href = token
-        else:
-            if ":" in token.split("/", 1)[0]:
-                continue
-            href = f"https://{token}"
-            parsed = urlsplit(href)
-        host = parsed.netloc.removeprefix("www.")
-        path = parsed.path.rstrip("/")
-        label = f"{host}{path}" if host else token
-        items.append({"href": href, "label": label, "raw": token})
-    return items
-
-
-def _norm_text(value) -> str:
-    if value in (None, "", MISSING):
-        return ""
-    return re.sub(r"[\W_]+", " ", str(value).casefold()).strip()
-
-
-def _phone_digits(raw) -> List[str]:
-    if raw in (None, "", MISSING):
-        return []
-    result = []
-    for part in str(raw).split(","):
-        digits = re.sub(r"\D+", "", part)
-        if digits:
-            result.append(digits)
-    return result
-
-
-def _phones_match(raw_a, raw_b) -> bool:
-    nums_a, nums_b = _phone_digits(raw_a), _phone_digits(raw_b)
-    if not nums_a or not nums_b:
-        return False
-    for a in nums_a:
-        for b in nums_b:
-            if a == b:
-                return True
-            # Match national vs E.164 variants (e.g. 08982940645 vs +49 89 82 94 0645, 8644723777 vs +18644723777)
-            short, long_ = (a, b) if len(a) <= len(b) else (b, a)
-            trimmed = short.lstrip("0")
-            if len(trimmed) >= 7 and long_.endswith(trimmed):
-                return True
-    return False
-
-
-def _norm_url_set(raw) -> set:
-    urls = _parse_urls(raw)
-    return {u["label"].casefold().rstrip("/") for u in urls}
-
-
-def _norm_email_set(raw) -> set:
-    if raw in (None, "", MISSING):
-        return set()
-    return {part.strip().casefold() for part in str(raw).split(",") if part.strip()}
-
-
-def _compare_place_attrs(attr_a: Dict, attr_b: Dict) -> Dict[str, str]:
-    """Classify each display attribute as 'same', 'diff', 'one_missing', or 'both_missing'."""
-    status = {}
-    for field in ("name", "address", "taxonomy", "phone", "website", "socials", "email", "brand", "operating_status", "provider"):
-        va, vb = attr_a.get(field), attr_b.get(field)
-        a_missing = va in (None, "", MISSING)
-        b_missing = vb in (None, "", MISSING)
-        if a_missing and b_missing:
-            status[field] = "both_missing"
-        elif a_missing or b_missing:
-            status[field] = "one_missing"
-        elif field == "phone":
-            status[field] = "same" if _phones_match(va, vb) else "diff"
-        elif field in ("website", "socials"):
-            sa, sb = _norm_url_set(va), _norm_url_set(vb)
-            status[field] = "same" if (sa and sb and bool(sa & sb)) else "diff"
-        elif field == "email":
-            sa, sb = _norm_email_set(va), _norm_email_set(vb)
-            status[field] = "same" if (sa and sb and bool(sa & sb)) else "diff"
-        else:
-            status[field] = "same" if _norm_text(va) == _norm_text(vb) else "diff"
-    return status

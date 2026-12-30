@@ -52,23 +52,24 @@
       <span class="sp-brand-sub">/ Places</span>
     </a>
 
-    <nav class="sp-mode-switch" aria-label="Workspace mode">
-      <a href="{{ feature_url('labeling.label_pair') }}" data-preserve-state class="sp-mode-link {{ 'is-active' if on_pair else '' }}" {% if on_pair %}aria-current="page"{% endif %}>Label</a>
-      <a href="{{ feature_url('labeling.review_pair') }}" data-preserve-state class="sp-mode-link {{ 'is-active' if on_review else '' }}" {% if on_review %}aria-current="page"{% endif %}>Review</a>
-    </nav>
+    {% if on_review %}
+    <span class="sp-review-mode-tag">Review</span>
+    {% endif %}
 
     {% if pair_context %}
     <div class="sp-progress-wrap" aria-label="Session progress">
       {% if pair_context.current_dataset %}
       <span class="sp-dataset-name" title="{{ pair_context.current_dataset }}">{{ pair_context.current_dataset }}</span>
       {% endif %}
-      {% if not on_review %}
+      {% if on_review %}
+      <span class="sp-progress-count">{{ idx + 1 }} / {{ n_left }}<span class="sp-progress-ratio"> reviewed</span></span>
+      {% elif pair_context.is_filtered_mode %}
+      <span class="sp-progress-count">{{ pair_context.queue_label }}<span class="sp-progress-ratio"> ({{ pair_context.labeled_pairs }}/{{ pair_context.total_pairs }} labeled)</span></span>
+      {% else %}
       <div class="sp-progress-bar" aria-hidden="true">
         <span class="sp-progress-fill" style="inline-size: {{ pair_context.progress_pct }}%;"></span>
       </div>
       <span class="sp-progress-count"><span class="sp-progress-ratio">{{ pair_context.done_pairs }}/{{ pair_context.total_pairs }} </span>({{ n_left }} left)</span>
-      {% else %}
-      <span class="sp-progress-count">{{ idx + 1 }} / {{ n_left }}<span class="sp-progress-ratio"> reviewed</span></span>
       {% endif %}
     </div>
     {% endif %}
@@ -201,7 +202,7 @@
     <section class="sp-setting-section" aria-labelledby="sp-sec-lookup">
       <div class="sp-setting-section-head">
         <h3 id="sp-sec-lookup" class="sp-setting-section-title">Lookup buttons</h3>
-        <button type="button" id="sp-lookup-reset" class="sp-mini-btn">Reset defaults</button>
+        <button type="button" id="sp-lookup-reset" class="sp-mini-btn" disabled>Clear all</button>
       </div>
 
       <div id="sp-lookup-list" class="sp-lookup-list"></div>
@@ -241,6 +242,8 @@
 
         <div class="sp-lookup-url-row">
           <input type="text" id="sp-lookup-url" class="sp-input sp-lookup-input sp-lookup-url-input" placeholder="https://example.com/?q={name} {address}" aria-label="URL template" />
+          <input type="text" id="sp-lookup-key-a" class="sp-input sp-lookup-key-input" maxlength="1" placeholder="A" autocomplete="off" title="Optional single-key shortcut for Record A" aria-label="Key A" />
+          <input type="text" id="sp-lookup-key-b" class="sp-input sp-lookup-key-input" maxlength="1" placeholder="B" autocomplete="off" title="Optional single-key shortcut for Record B" aria-label="Key B" />
           <button type="submit" id="sp-lookup-add-btn" class="sp-mini-btn sp-mini-btn-primary">Add</button>
         </div>
 

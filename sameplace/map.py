@@ -1,4 +1,3 @@
-import html
 import json
 import os
 from pathlib import Path
@@ -11,7 +10,6 @@ import geopandas as gpd
 from sameplace.state import State
 from sameplace import spatial
 from sameplace.candidate_pairs import CandidatePairs
-from sameplace.place_pairs import MISSING
 
 BUILDING_LAYER_COLORS = {
     "map": {
@@ -35,18 +33,6 @@ BUILDING_LAYER_COLORS = {
         },
     },
 }
-
-
-def create_places_pair_tutorial_html(filepath: str) -> None:
-    """
-    Create a demo Folium HTML map with an example candidate pair and an instruction text.
-    """
-    m = _initialize_map(location=(18.4482, -66.076), zoom_level=19)
-
-    _add_places_marker(m, (18.44785, -66.07627), "blue")
-    _add_places_marker(m, (18.44783, -66.07578), "purple")
-
-    m.save(filepath)
 
 
 def create_buildings_pair_tutorial_html(filepath: str) -> None:
@@ -89,31 +75,6 @@ def create_buildings_neighborhood_tutorial_html(filepath: str) -> None:
     _add_legend(m)
     _disable_leaflet_click_outline(m)
     _inject_matching_relationships(m, pairs)
-    _inject_custom_js(m)
-
-    folium.LayerControl(collapsed=True).add_to(m)
-
-    m.save(filepath)
-
-
-def create_places_pair_html(state: State, key: tuple, filepath: Path) -> None:
-    """
-    Create a Folium HTML map for a candidate pair of places.
-    """
-    if filepath.is_file():
-        return
-
-    candidate_pair = state.get_candidate_pair(key)
-    attr_existing, attr_new = state.get_candidate_attr(key)
-    loc_existing = candidate_pair["geometry_existing"].centroid
-    loc_new = candidate_pair["geometry_new"].centroid
-
-    bounds = spatial.bounds(loc_existing, loc_new)
-    m = _initialize_map(bounds=bounds, baselayer="OpenStreetMap")
-
-    _add_places_marker(m, (loc_existing.y, loc_existing.x), "blue", _place_tooltip(attr_existing))
-    _add_places_marker(m, (loc_new.y + 1e-5, loc_new.x + 1e-5), "purple", _place_tooltip(attr_new))
-    _disable_leaflet_click_outline(m)
     _inject_custom_js(m)
 
     folium.LayerControl(collapsed=True).add_to(m)
@@ -182,10 +143,8 @@ def create_buildings_neighborhood_html(state: State, id: str, filepath: Path) ->
     m.save(filepath)
 
 
-def _initialize_map(location: tuple[float, float] = None, zoom_level: int = None, bounds: list[list[float]] = None, baselayer: str = "CartoDB Positron") -> folium.Map:
+def _initialize_map(location: tuple[float, float] = None, zoom_level: int = None, baselayer: str = "CartoDB Positron") -> folium.Map:
     m = folium.Map(location=location, zoom_start=zoom_level, tiles=None)
-    if bounds:
-        m.fit_bounds(bounds, padding=(50, 50))
 
     # Highest resolution
     carto_api_key = os.getenv("CARTO_API_KEY")
@@ -232,19 +191,6 @@ def _initialize_map(location: tuple[float, float] = None, zoom_level: int = None
     _inject_var(m, 'esriTopo', esri.get_name())
 
     return m
-
-
-def _add_places_marker(m: folium.Map, location: tuple[float, float], color: str, tooltip: Optional[str] = None) -> None:
-    folium.Marker(
-        location=location,
-        tooltip=tooltip,
-        icon=folium.Icon(color=color, icon="circle", prefix="fa"),
-    ).add_to(m)
-
-
-def _place_tooltip(attr: dict) -> Optional[str]:
-    lines = [attr.get(k) for k in ("name", "taxonomy", "provider")]
-    return "<br>".join(html.escape(str(v)) for v in lines if v not in (None, "", MISSING)) or None
 
 
 def _add_tutorial_marker(m: folium.Map, location: tuple[float, float]) -> None:

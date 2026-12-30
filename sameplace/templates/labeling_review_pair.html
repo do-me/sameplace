@@ -4,7 +4,7 @@
 
 {% block places_panel %}
 <div class="sp-panel-scroll">
-  <section class="sp-review-strip" aria-label="Consensus summary">
+  <section class="sp-review-strip" data-verdict="{{ label_code or 'none' }}" aria-label="Consensus summary">
     <span class="sp-verdict-badge {{ label_code or 'none' }}">{{ label_name }}</span>
     <div class="sp-vote-counts" aria-label="Vote breakdown">
       {% for item in review_counts %}
@@ -62,9 +62,6 @@
     <ul>
         <li><kbd>&uarr;</kbd> Back</li>
         <li><kbd>&darr;</kbd> Next</li>
-        {% if attr and attr|length > 0 %}
-        <li><kbd>1,2</kbd> Search Google Maps</li>
-        {% endif %}
         <li><kbd>?</kbd> Toggle Legend</li>
     </ul>
     <button onclick="toggleLegend()">Close</button>
@@ -79,10 +76,6 @@
         </span>
     {% endif %}
 </span>
-
-{% if attr and attr|length > 0 %}
-    {% include "attr_table.html" %}
-{% endif %}
 {% endif %}
 {% endblock %}
 
@@ -118,13 +111,14 @@
 
     {% if places %}
     function handleReviewKey(key) {
+        const lower = key.toLowerCase();
         if (key === 'ArrowLeft' || key === 'ArrowUp') previousPair();
         else if (key === 'ArrowRight' || key === 'ArrowDown') nextPair();
-        else if (key === 'r' || key === 'R') relabel();
-        else if (key === '1' || key === '2') window.SameplaceUI?.openMapsFor(key);
-        else if (key === 'g' || key === 'G') window.SameplaceUI?.openGuide();
-        else if (key === 's' || key === 'S') window.SameplaceUI?.toggleSatellite();
-        else if (key === 'c' || key === 'C') window.SameplaceUI?.recenterMap();
+        else if (lower === 'r') relabel();
+        else if (lower === 'g') window.SameplaceUI?.openGuide();
+        else if (lower === 's') window.SameplaceUI?.toggleSatellite();
+        else if (lower === 'c') window.SameplaceUI?.recenterMap();
+        else window.SameplaceUI?.handleLookupShortcut(key);
     }
 
     document.addEventListener('keydown', function(event) {
@@ -134,8 +128,9 @@
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae?.isContentEditable) return;
         if (window.SameplaceUI?.hasOpenPopover()) return;
 
-        const handled = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'r', 'R', '1', '2', 'g', 'G', 's', 'S', 'c', 'C'];
-        if (!handled.includes(event.key)) return;
+        const handled = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'r', 'R', 'g', 'G', 's', 'S', 'c', 'C']);
+        const isLookupKey = !handled.has(event.key) && Boolean(window.SameplaceUI?.hasLookupShortcut(event.key));
+        if (!handled.has(event.key) && !isLookupKey) return;
         event.preventDefault();
         if (event.repeat) return;
         handleReviewKey(event.key);

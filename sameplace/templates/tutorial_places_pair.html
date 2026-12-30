@@ -53,23 +53,23 @@
         </thead>
         <tbody>
           <tr>
-            <td><span class="sp-label-tag match">Match</span></td>
+            <td><span class="sp-label-tag match">{{ places_label_display.match }}</span></td>
             <td>Both records refer to the same place (open, temporarily closed, or permanently closed).</td>
           </tr>
           <tr>
-            <td><span class="sp-label-tag no_match">No match</span></td>
+            <td><span class="sp-label-tag no_match">{{ places_label_display.no_match }}</span></td>
             <td>Two different places, a closed place replaced by another place, a place inside a place, or only one exists.</td>
           </tr>
           <tr>
-            <td><span class="sp-label-tag renamed_rebranded">Renamed / Rebranded</span></td>
+            <td><span class="sp-label-tag renamed_rebranded">{{ places_label_display.renamed_rebranded }}</span></td>
             <td>Confirmed same place at the same address under a new name or brand. Pick directly.</td>
           </tr>
           <tr>
-            <td><span class="sp-label-tag moved">Moved</span></td>
+            <td><span class="sp-label-tag moved">{{ places_label_display.moved }}</span></td>
             <td>Confirmed same place before and after relocating to a new address. Pick directly.</td>
           </tr>
           <tr>
-            <td><span class="sp-label-tag unsure">Unsure</span></td>
+            <td><span class="sp-label-tag unsure">{{ places_label_display.unsure }}</span></td>
             <td>Missing detail or still not enough evidence after lookup (e.g. vague record or unconfirmed change).</td>
           </tr>
         </tbody>
@@ -90,32 +90,32 @@
           <tr>
             <td><strong>Wrong detail, same place</strong></td>
             <td>Warung Sari, Jl. Melati 12 vs. Sari Kitchen, Jl. Melati 21 (house-number typo)</td>
-            <td><span class="sp-label-tag match">Match</span></td>
+            <td><span class="sp-label-tag match">{{ places_label_display.match }}</span></td>
           </tr>
           <tr>
             <td><strong>Renamed / rebranded</strong></td>
-            <td>Lisa's Cafe vs. Anna's Cafe, Hauptstr. 10a (confirmed online; unconfirmed &rarr; Unsure)</td>
-            <td><span class="sp-label-tag renamed_rebranded">Renamed / Rebranded</span></td>
+            <td>Lisa's Cafe vs. Anna's Cafe, Hauptstr. 10a (confirmed online; unconfirmed &rarr; {{ places_label_display.unsure }})</td>
+            <td><span class="sp-label-tag renamed_rebranded">{{ places_label_display.renamed_rebranded }}</span></td>
           </tr>
           <tr>
             <td><strong>Relocated</strong></td>
-            <td>Anna's Cafe, Lindenstr. 99 vs. Hauptstr. 10a (confirmed online; unconfirmed &rarr; Unsure)</td>
-            <td><span class="sp-label-tag moved">Moved</span></td>
+            <td>Anna's Cafe, Lindenstr. 99 vs. Hauptstr. 10a (confirmed online; unconfirmed &rarr; {{ places_label_display.unsure }})</td>
+            <td><span class="sp-label-tag moved">{{ places_label_display.moved }}</span></td>
           </tr>
           <tr>
             <td><strong>Place inside a place</strong></td>
             <td>Citizens Bank vs. Citizens Bank ATM, King Rd 1625</td>
-            <td><span class="sp-label-tag no_match">No match</span></td>
+            <td><span class="sp-label-tag no_match">{{ places_label_display.no_match }}</span></td>
           </tr>
           <tr>
             <td><strong>Vague record</strong></td>
             <td>Zapatería vs. Zapatería Marmar, Av. Españita 601 (when two shoe shops exist there)</td>
-            <td><span class="sp-label-tag unsure">Unsure</span></td>
+            <td><span class="sp-label-tag unsure">{{ places_label_display.unsure }}</span></td>
           </tr>
           <tr>
             <td><strong>Non-existent (&ldquo;junk&rdquo;)</strong></td>
-            <td>Corner Bakery vs. Sunny Side Bistro (never existed; both junk &amp; equal &rarr; Match)</td>
-            <td><span class="sp-label-tag no_match">No match</span></td>
+            <td>Corner Bakery vs. Sunny Side Bistro (never existed; both junk &amp; equal &rarr; {{ places_label_display.match }})</td>
+            <td><span class="sp-label-tag no_match">{{ places_label_display.no_match }}</span></td>
           </tr>
         </tbody>
       </table>

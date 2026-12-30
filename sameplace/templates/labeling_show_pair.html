@@ -38,41 +38,44 @@
               onclick="submitLabel('no_match')"
               title="Different places, replaced place, or only one exists (←)">
         <kbd class="sp-kbd sp-kbd-on-dark">&larr;</kbd>
-        <span>No match</span>
+        <span>{{ places_label_display.no_match }}</span>
       </button>
 
       <button type="button"
               class="sp-action-btn sp-action-match"
               onclick="submitLabel('match')"
               title="Same real place — open, temporarily closed, or permanently closed (→)">
-        <span>Match</span>
+        <span>{{ places_label_display.match }}</span>
         <kbd class="sp-kbd sp-kbd-on-dark">&rarr;</kbd>
       </button>
 
       <span class="sp-dock-sep" aria-hidden="true"></span>
 
       <button type="button"
-              class="sp-sec-btn btn-secondary"
+              class="sp-sec-btn"
               data-label="renamed_rebranded"
               onclick="submitLabel('renamed_rebranded')"
-              title="Confirmed same place at the same address under a new name or brand (↓/↑ then Enter)">
-        Renamed / Rebranded
+              title="Confirmed same place at the same address under a new name or brand (R, or ↓/↑ then Enter)">
+        <span>{{ places_label_display.renamed_rebranded }}</span>
+        <kbd class="sp-kbd">R</kbd>
       </button>
 
       <button type="button"
-              class="sp-sec-btn btn-secondary"
+              class="sp-sec-btn"
               data-label="moved"
               onclick="submitLabel('moved')"
-              title="Confirmed same place before and after relocating to a new address (↓/↑ then Enter)">
-        Moved
+              title="Confirmed same place before and after relocating to a new address (M, or ↓/↑ then Enter)">
+        <span>{{ places_label_display.moved }}</span>
+        <kbd class="sp-kbd">M</kbd>
       </button>
 
       <button type="button"
-              class="sp-sec-btn btn-secondary"
+              class="sp-sec-btn"
               data-label="unsure"
               onclick="submitLabel('unsure')"
-              title="Missing detail or still not enough evidence after looking it up (↓/↑ then Enter)">
-        Unsure
+              title="Missing detail or still not enough evidence after looking it up (U, or ↓/↑ then Enter)">
+        <span>{{ places_label_display.unsure }}</span>
+        <kbd class="sp-kbd">U</kbd>
       </button>
     </form>
 
@@ -124,15 +127,7 @@
 <script type="text/javascript">
     let inFlight = false;
 
-    const LABEL_DISPLAY = {
-        yes: 'Match',
-        no: 'No Match',
-        unsure: 'Unsure',
-        match: 'Match',
-        no_match: 'No match',
-        renamed_rebranded: 'Renamed / Rebranded',
-        moved: 'Moved',
-    };
+    const LABEL_DISPLAY = {{ (places_label_display if places else {'yes': 'Match', 'no': 'No Match', 'unsure': 'Unsure'}) | tojson }};
 
     function submitLabel(label) {
         if (inFlight) return;
@@ -168,7 +163,7 @@
     });
 
     {% if places %}
-    const secondaryButtons = Array.from(document.querySelectorAll('.btn-secondary'));
+    const secondaryButtons = Array.from(document.querySelectorAll('.sp-sec-btn'));
     const SECONDARY_LABELS = secondaryButtons.map((btn) => btn.dataset.label);
     let highlighted = -1;
 
@@ -180,7 +175,8 @@
         const promptEl = document.getElementById('sp-selection-prompt');
         if (promptEl) {
             if (i >= 0 && secondaryButtons[i]) {
-                promptEl.textContent = `Press Enter to submit ${secondaryButtons[i].textContent.trim()}`;
+                const code = secondaryButtons[i].dataset.label;
+                promptEl.textContent = `Press Enter to submit ${LABEL_DISPLAY[code] || code}`;
             } else {
                 promptEl.textContent = '';
             }
@@ -189,6 +185,7 @@
 
     function handlePlacesKey(key) {
         if (inFlight) return;
+        const lower = key.toLowerCase();
 
         if (key === 'ArrowRight') {
             submitLabel('match');
@@ -205,16 +202,22 @@
             setHighlight(-1);
         } else if (key === 'Backspace') {
             window.history.back();
-        } else if (key === '1' || key === '2') {
-            window.SameplaceUI?.openMapsFor(key);
-        } else if (key === 'g' || key === 'G') {
+        } else if (lower === 'r') {
+            submitLabel('renamed_rebranded');
+        } else if (lower === 'm') {
+            submitLabel('moved');
+        } else if (lower === 'u') {
+            submitLabel('unsure');
+        } else if (lower === 'g') {
             window.SameplaceUI?.openGuide();
-        } else if (key === 'n' || key === 'N') {
+        } else if (lower === 'n') {
             window.SameplaceUI?.focusNotes();
-        } else if (key === 's' || key === 'S') {
+        } else if (lower === 's') {
             window.SameplaceUI?.toggleSatellite();
-        } else if (key === 'c' || key === 'C') {
+        } else if (lower === 'c') {
             window.SameplaceUI?.recenterMap();
+        } else {
+            window.SameplaceUI?.handleLookupShortcut(key);
         }
     }
     {% endif %}
@@ -230,12 +233,13 @@
         {% if places %}
         if (window.SameplaceUI?.hasOpenPopover()) return;
 
-        const handled = [
+        const handled = new Set([
             'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-            'Enter', 'Escape', 'Backspace', '1', '2',
-            'g', 'G', 'n', 'N', 's', 'S', 'c', 'C',
-        ];
-        if (!handled.includes(event.key)) return;
+            'Enter', 'Escape', 'Backspace',
+            'r', 'R', 'm', 'M', 'u', 'U', 'g', 'G', 'n', 'N', 's', 'S', 'c', 'C',
+        ]);
+        const isLookupKey = !handled.has(event.key) && Boolean(window.SameplaceUI?.hasLookupShortcut(event.key));
+        if (!handled.has(event.key) && !isLookupKey) return;
         // Let Enter activate a focused link or button unless a secondary label is highlighted
         if (event.key === 'Enter' && highlighted < 0) return;
 

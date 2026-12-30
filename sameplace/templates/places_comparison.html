@@ -16,8 +16,8 @@
   {'key': 'provider',         'h': 'Provider', 'v': 'Provider',   'copy_label': 'provider',   'h_cls': '',                 'v_cls': '',              'dim': false, 'id_title': true},
 ] %}
 {% set sides = [
-  {'letter': 'A', 'num': '1', 'row_cls': 'sp-row-a', 'tag_cls': 'sp-rec-tag-a', 'rec': rec_a, 'rec_id': ctx.record_id_a, 'lrec': ctx.lookup_records.A, 'websites': ctx.websites_a, 'socials': ctx.socials_a},
-  {'letter': 'B', 'num': '2', 'row_cls': 'sp-row-b', 'tag_cls': 'sp-rec-tag-b', 'rec': rec_b, 'rec_id': ctx.record_id_b, 'lrec': ctx.lookup_records.B, 'websites': ctx.websites_b, 'socials': ctx.socials_b},
+  {'letter': 'A', 'num': '1', 'row_cls': 'sp-row-a', 'tag_cls': 'sp-rec-tag-a', 'rec': rec_a, 'rec_id': ctx.record_id_a, 'websites': ctx.websites_a, 'socials': ctx.socials_a},
+  {'letter': 'B', 'num': '2', 'row_cls': 'sp-row-b', 'tag_cls': 'sp-rec-tag-b', 'rec': rec_b, 'rec_id': ctx.record_id_b, 'websites': ctx.websites_b, 'socials': ctx.socials_b},
 ] %}
 
 {% macro cell_copy_btn(copy_text, label) %}
@@ -57,26 +57,8 @@
   </td>
 {% endmacro %}
 
-{% macro lookup_actions(letter, record_num, lrec) %}
-{% set search_q = (([lrec.name] if lrec.name else []) + ([lrec.address] if lrec.address else [])) | join(' ') %}
-<div class="sp-rec-actions" role="group" data-rec-letter="{{ letter }}" data-rec-num="{{ record_num }}" aria-label="Lookup tools for Record {{ letter }}">
-  {% if search_q %}
-  <a class="sp-icon-link" href="https://www.google.com/maps/search/?api=1&amp;query={{ search_q | urlencode }}" target="_blank" rel="noopener noreferrer" title="Open Record {{ letter }} in Google Maps" aria-label="Open Record {{ letter }} in Google Maps">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-  </a>
-  <a class="sp-icon-link" href="https://www.google.com/search?q={{ search_q | urlencode }}" target="_blank" rel="noopener noreferrer" title="Web search Record {{ letter }}" aria-label="Web search Record {{ letter }}">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-  </a>
-  {% endif %}
-  <a class="sp-icon-link" href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint={{ lrec.lat }},{{ lrec.lon }}" target="_blank" rel="noopener noreferrer" title="Open Street View at Record {{ letter }}" aria-label="Open Street View at Record {{ letter }}">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"></circle><path d="M9 17v-5a3 3 0 0 1 6 0v5"></path><path d="M5 19.5c2 1.2 4.5 1.8 7 1.8s5-.6 7-1.8"></path></svg>
-  </a>
-  {% if lrec.name %}
-  <a class="sp-icon-link" href="https://translate.google.com/?sl=auto&amp;tl=en&amp;text={{ lrec.name | urlencode }}&amp;op=translate" target="_blank" rel="noopener noreferrer" title="Translate Record {{ letter }} name" aria-label="Translate Record {{ letter }} name">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"></path></svg>
-  </a>
-  {% endif %}
-</div>
+{% macro lookup_actions(letter, record_num) %}
+<div class="sp-rec-actions" role="group" data-rec-letter="{{ letter }}" data-rec-num="{{ record_num }}" aria-label="Lookup tools for Record {{ letter }}"></div>
 {% endmacro %}
 
 <div class="sp-comparison" data-lookup-records='{{ ctx.lookup_records | tojson }}'>
@@ -126,7 +108,7 @@
         <th scope="row" class="sp-rec-cell" abbr="Record {{ side.letter }}" title="Record {{ side.letter }} (ID: {{ side.rec_id }})">
           <div class="sp-rec-cell-inner">
             <span class="sp-rec-tag {{ side.tag_cls }}">{{ side.letter }}</span>
-            {{ lookup_actions(side.letter, side.num, side.lrec) }}
+            {{ lookup_actions(side.letter, side.num) }}
           </div>
         </th>
         {% for f in fields %}{{ attr_td(f, side) }}{% endfor %}
@@ -146,7 +128,7 @@
         <th scope="col" class="sp-vhead-{{ side.letter|lower }}" abbr="Record {{ side.letter }}" data-pin-hover="{{ side.letter }}" title="ID: {{ side.rec_id }}">
           <div class="sp-vhead-inner">
             <span class="sp-vhead-label">Record {{ side.letter }}</span>
-            {{ lookup_actions(side.letter, side.num, side.lrec) }}
+            {{ lookup_actions(side.letter, side.num) }}
           </div>
         </th>
         {% endfor %}
