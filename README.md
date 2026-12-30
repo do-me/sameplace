@@ -50,7 +50,7 @@ A pair's URL is `/places/label/<provider>:<id>/<base_provider>:<base_id>` (and `
 
 Labels are stored in `labels-<dataset>.csv` next to the input (one row per vote: `id, provider, base_id, base_provider, label, notes, username, time`). The aggregated download (`/download-results`, `labeled-pairs.csv`) has one row per labeled pair with the four key columns, per-label counts, the consensus `label` and annotator `notes`, so it joins 1:1 back to the input data on the key columns.
 
-Each places vote is `match` or `no_match`, or `uncertain` / `moved` / `renamed` when neither is clear (see the [labeling guide](https://github.com/OvertureMaps/tf-places-labels/pull/143)). For the consensus, `uncertain`, `moved` and `renamed` count as one unsure vote; if that group wins, the consensus is its most common value (ties give `uncertain`).
+Each places vote is `match` or `no_match`, or `unsure` / `moved` / `renamed_rebranded` when neither is clear (see the [labeling guide](https://docs.overturemaps.org/guides/places/labeling-guide/)). For the consensus, `unsure`, `moved` and `renamed_rebranded` count as one unsure vote; if that group wins, the consensus is its most common value (ties give `unsure`).
 
 Places label files from earlier versions (with synthetic `id_existing` / `id_new` ids) are not supported.
 

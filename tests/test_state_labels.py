@@ -37,7 +37,7 @@ def test_places_relabel_overrides_users_earlier_label(make_state):
     assert notes == {"alice": "second look"}
 
 
-@pytest.mark.parametrize("label", ["yes", "no", "unsure", ""])
+@pytest.mark.parametrize("label", ["yes", "no", "uncertain", "renamed", ""])
 def test_places_add_result_rejects_other_labels(make_state, label):
     with pytest.raises(ValueError):
         make_state().add_result(K1, label, "alice", None)
@@ -48,12 +48,13 @@ def test_places_add_result_rejects_other_labels(make_state, label):
     ({"no_match": 3, "match": 1}, "no_match"),
     ({"match": 1}, None),  # insufficient annotations
     ({"match": 1, "no_match": 1}, None),  # margin not met
-    ({"match": 1, "uncertain": 1}, None),  # margin not met across groups
+    ({"match": 1, "unsure": 1}, None),  # margin not met across groups
     ({"moved": 2, "match": 1}, "moved"),
-    ({"uncertain": 1, "moved": 2}, "moved"),
-    ({"moved": 1, "renamed": 1}, "uncertain"),  # tie within unsure group
-    ({"moved": 1, "renamed": 1, "match": 1}, "uncertain"),
-    ({"renamed": 2}, "renamed"),
+    ({"unsure": 1, "moved": 2}, "moved"),
+    ({"moved": 1, "renamed_rebranded": 1}, "unsure"),  # tie within unsure group
+    ({"moved": 1, "renamed_rebranded": 1, "match": 1}, "unsure"),
+    ({"renamed_rebranded": 2}, "renamed_rebranded"),
+    ({"unsure": 2}, "unsure"),
 ])
 def test_places_majority_vote(make_state, counts, expected):
     state = make_state(annotation_redundancy=1)
@@ -69,7 +70,7 @@ def test_places_aggregated_results(make_state, tmp_path):
         (K1, "match", "alice", "same cafe"),
         (K1, "match", "bob"),
         (K2, "moved", "alice"),
-        (K2, "renamed", "bob"),
+        (K2, "renamed_rebranded", "bob"),
         (K3, "match", "alice"),
         (K3, "no_match", "bob"),
     ])
@@ -78,21 +79,25 @@ def test_places_aggregated_results(make_state, tmp_path):
     state.store_aggregated_results(path)
     df = pd.read_csv(path, dtype={c: str for c in PAIR_KEY}, keep_default_na=False).set_index(list(PAIR_KEY))
 
-    assert list(df.columns) == ["count_match", "count_no_match", "count_uncertain", "count_moved", "count_renamed", "label", "notes"]
+    assert list(df.columns) == ["count_match", "count_no_match", "count_unsure", "count_moved", "count_renamed_rebranded", "label", "notes"]
     assert df.loc[K1, "label"] == "match"
     assert df.loc[K1, "notes"] == "{'alice': 'same cafe'}"
-    assert df.loc[K2, ["count_moved", "count_renamed", "label"]].tolist() == [1, 1, "uncertain"]
+    assert df.loc[K2, ["count_moved", "count_renamed_rebranded", "label"]].tolist() == [1, 1, "unsure"]
     assert df.loc[K3, "label"] == ""
 
 
 def test_places_unsure_votes_count_for_pair_selection(make_state):
     state = add_votes(make_state(annotation_redundancy=1), [
-        (K1, "uncertain", "alice"),
+        (K1, "unsure", "alice"),
         (K1, "moved", "bob"),
         (K2, "match", "alice"),
-        (K2, "uncertain", "bob"),
+        (K2, "unsure", "bob"),
+        (K3, "unsure", "alice"),
     ])
 
+    assert K1 not in state._unlabeled_pairs()
+    assert K3 not in state._unlabeled_pairs()
+    assert state.get_label(K3) == "unsure"
     assert list(state._ambiguously_labeled_pairs()) == [K2]
     assert set(state._next_pairs("remaining", user="carol")) == set(DEFAULT_KEYS) - {K1}
 
@@ -100,7 +105,7 @@ def test_places_unsure_votes_count_for_pair_selection(make_state):
 def test_places_kappa_compares_vote_groups(make_state):
     state = add_votes(make_state(), [
         (key, label, user)
-        for user, unsure_label in [("alice", "moved"), ("bob", "renamed"), ("carol", "uncertain")]
+        for user, unsure_label in [("alice", "moved"), ("bob", "renamed_rebranded"), ("carol", "unsure")]
         for key, label in [(K1, "match"), (K2, "no_match"), (K3, unsure_label)]
     ])
 
@@ -108,7 +113,7 @@ def test_places_kappa_compares_vote_groups(make_state):
 
 
 def test_kappa_is_nan_without_consensus_of_others(make_state):
-    state = add_votes(make_state(), [(K1, "match", "alice"), (K1, "match", "bob"), (K1, "uncertain", "carol")])
+    state = add_votes(make_state(), [(K1, "match", "alice"), (K1, "match", "bob"), (K1, "unsure", "carol")])
 
     assert pd.isna(state._inter_annotator_agreement({"alice"})["alice"])
 

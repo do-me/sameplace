@@ -69,7 +69,7 @@ def test_download_joins_one_to_one_to_input(make_state, pairs_path, tmp_path):
 
     labeled = read_csv_str(download)
     assert list(labeled.columns) == [
-        *PAIR_KEY, "count_match", "count_no_match", "count_uncertain", "count_moved", "count_renamed", "label", "notes"
+        *PAIR_KEY, "count_match", "count_no_match", "count_unsure", "count_moved", "count_renamed_rebranded", "label", "notes"
     ]
     assert len(labeled) == 3
 

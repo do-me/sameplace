@@ -53,8 +53,8 @@
 
       <button type="button"
               class="sp-sec-btn btn-secondary"
-              data-label="renamed"
-              onclick="submitLabel('renamed')"
+              data-label="renamed_rebranded"
+              onclick="submitLabel('renamed_rebranded')"
               title="Confirmed same place at the same address under a new name or brand (↓/↑ then Enter)">
         Renamed / Rebranded
       </button>
@@ -69,8 +69,8 @@
 
       <button type="button"
               class="sp-sec-btn btn-secondary"
-              data-label="uncertain"
-              onclick="submitLabel('uncertain')"
+              data-label="unsure"
+              onclick="submitLabel('unsure')"
               title="Missing detail or still not enough evidence after looking it up (↓/↑ then Enter)">
         Unsure
       </button>
@@ -130,9 +130,8 @@
         unsure: 'Unsure',
         match: 'Match',
         no_match: 'No match',
-        renamed: 'Renamed / Rebranded',
+        renamed_rebranded: 'Renamed / Rebranded',
         moved: 'Moved',
-        uncertain: 'Unsure',
     };
 
     function submitLabel(label) {

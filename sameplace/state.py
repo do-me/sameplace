@@ -18,9 +18,9 @@ from sameplace import spatial
 PairKey = tuple
 
 BUILDINGS_LABELS = ["yes", "no", "unsure"]
-PLACES_LABELS = ["match", "no_match", "uncertain", "moved", "renamed"]
+PLACES_LABELS = ["match", "no_match", "unsure", "moved", "renamed_rebranded"]
 # Places labels that count as one "unsure" vote when resolving consensus
-UNSURE_GROUP = ["uncertain", "moved", "renamed"]
+UNSURE_GROUP = ["unsure", "moved", "renamed_rebranded"]
 
 
 class State:
@@ -146,7 +146,7 @@ class State:
         """
         labels = [result[self.label_col] for result in self.results if (
             self._result_key(result) == tuple(key)
-            and result[self.label_col] != "unsure"
+            and (self._is_places or result[self.label_col] != "unsure")
         )]
 
         return mode(labels) if labels else "unsure"
@@ -369,7 +369,7 @@ class State:
 
         results = pd.DataFrame(self.results).drop_duplicates(subset=self.key_cols + ["username"], keep="last")
         # Buildings 'unsure' is a skip; every places label is a vote
-        if not include_unsure:
+        if not include_unsure and not self._is_places:
             results = results[results[self.label_col] != "unsure"]
 
         return results
@@ -393,7 +393,7 @@ class State:
     def _vote_counts(self, label_counts: DataFrame) -> DataFrame:
         """
         Count the competing votes per pair: yes / no for buildings;
-        match / no_match / unsure (uncertain + moved + renamed) for places.
+        match / no_match / unsure (unsure + moved + renamed_rebranded) for places.
         """
         if not self._is_places:
             return label_counts[["yes", "no"]]
@@ -416,7 +416,7 @@ class State:
         the redundancy or consensus margin requirements.
 
         For places, if the unsure group wins, the label is its most common
-        value (uncertain, moved or renamed); ties resolve to 'uncertain'.
+        value (unsure, moved or renamed_rebranded); ties resolve to 'unsure'.
         """
         votes = self._vote_counts(label_counts)
         sufficient_annotations = votes.sum(axis=1) >= self.annotation_redundancy + 1
@@ -426,7 +426,7 @@ class State:
         if self._is_places:
             unsure = label_counts.loc[majority.index[majority == "unsure"], UNSURE_GROUP]
             tied = unsure.eq(unsure.max(axis=1), axis=0).sum(axis=1) > 1
-            majority.loc[unsure.index] = np.where(tied, "uncertain", unsure.idxmax(axis=1))
+            majority.loc[unsure.index] = np.where(tied, "unsure", unsure.idxmax(axis=1))
 
         return majority
 
@@ -463,7 +463,11 @@ class State:
         return remaining
 
     def _unlabeled_pairs(self) -> Index:
-        labeled_pairs = set(self._result_key(result) for result in self.results if result[self.label_col] != "unsure")
+        labeled_pairs = set(
+            self._result_key(result)
+            for result in self.results
+            if self._is_places or result[self.label_col] != "unsure"
+        )
         all_pairs = self._all_pairs()
         unlabeled = all_pairs.drop(labeled_pairs, errors="ignore")
 

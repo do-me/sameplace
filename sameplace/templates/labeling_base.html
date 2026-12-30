@@ -167,6 +167,28 @@
           <select id="sp-setting-satellite-basemap" class="sp-select sp-setting-select"></select>
         </div>
       </div>
+
+      <details class="sp-style-details">
+        <summary>Add new map style</summary>
+        <div class="sp-style-details-body">
+          <ul id="sp-custom-styles-list" class="sp-lookup-group-items" aria-label="Custom map styles" hidden></ul>
+          <form id="sp-custom-style-form" class="sp-lookup-form" novalidate>
+            <div class="sp-lookup-row">
+              <input type="text" id="sp-custom-style-name" class="sp-input sp-lookup-input" placeholder="Style name" maxlength="40" aria-label="Map style name" />
+              <select id="sp-custom-style-kind" class="sp-select sp-lookup-place-select" aria-label="Map style category">
+                <option value="street" selected>Thematic</option>
+                <option value="satellite">Satellite</option>
+              </select>
+            </div>
+            <div class="sp-lookup-url-row">
+              <input type="text" id="sp-custom-style-url" class="sp-input sp-lookup-input sp-lookup-url-input" placeholder="https://…/style.json" aria-label="Style JSON URL" />
+              <button type="submit" id="sp-custom-style-add-btn" class="sp-mini-btn sp-mini-btn-primary">Add</button>
+            </div>
+            <div id="sp-custom-style-error" class="sp-lookup-error" role="alert" hidden></div>
+          </form>
+        </div>
+      </details>
+
       <label class="sp-setting-toggle" for="sp-setting-pin-leaderboard">
         <span class="sp-setting-toggle-text">
           <span class="sp-setting-label">Pin leaderboard on map</span>

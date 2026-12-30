@@ -135,17 +135,23 @@ def test_store_label_rejects_missing_or_unknown_keys(client):
     assert client.post("/places/store-label", data={"id": "007", "label": MATCH}).status_code == 400
     assert client.post("/places/store-label", data={**key_form(("x", "meta", "gers-1", "meta")), "label": MATCH}).status_code == 404
     assert client.post("/places/store-label", data={**key_form(DEFAULT_KEYS[0]), "label": "yes"}).status_code == 400
+    assert client.post("/places/store-label", data={**key_form(DEFAULT_KEYS[0]), "label": "uncertain"}).status_code == 400
+    assert client.post("/places/store-label", data={**key_form(DEFAULT_KEYS[0]), "label": "renamed"}).status_code == 400
 
 
 def test_download_results(client, tmp_path):
-    for key in DEFAULT_KEYS[:2]:
-        client.post("/places/store-label", data={**key_form(key), "label": MATCH})
+    client.post("/places/store-label", data={**key_form(DEFAULT_KEYS[0]), "label": MATCH})
+    client.post("/places/store-label", data={**key_form(DEFAULT_KEYS[1]), "label": "renamed_rebranded"})
+    client.post("/places/store-label", data={**key_form(DEFAULT_KEYS[2]), "label": "unsure"})
 
     resp = client.get("/download-results")
 
     assert resp.status_code == 200
     labeled = pd.read_csv(tmp_path / "labeled-pairs.csv", dtype=str, keep_default_na=False)
-    assert set(labeled[list(PAIR_KEY)].itertuples(index=False, name=None)) == set(DEFAULT_KEYS[:2])
+    assert list(labeled.columns) == [
+        *PAIR_KEY, "count_match", "count_no_match", "count_unsure", "count_moved", "count_renamed_rebranded", "label", "notes"
+    ]
+    assert set(labeled[list(PAIR_KEY)].itertuples(index=False, name=None)) == set(DEFAULT_KEYS[:3])
 
 
 def test_buildings_pair_url_unchanged(tmp_path):
@@ -281,7 +287,18 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'id="sp-setting-match-color-reset"',
         'id="sp-setting-thematic-basemap"',
         'id="sp-setting-satellite-basemap"',
+        'class="sp-style-details"',
+        '<summary>Add new map style</summary>',
+        'id="sp-custom-styles-list"',
+        'id="sp-custom-style-form"',
+        'id="sp-custom-style-name"',
+        'id="sp-custom-style-kind"',
+        'id="sp-custom-style-url"',
         'id="sp-setting-pin-leaderboard"',
+        'maplibre-gl@6.23.1/dist/maplibre-gl.css',
+        '<script type="module" src="/static/js/places_map.js">',
+        'data-label="renamed_rebranded"',
+        'data-label="unsure"',
         'id="sp-lookup-list"',
         'id="sp-lookup-add-form"',
         'id="sp-lookup-preset"',
@@ -339,6 +356,10 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         assert omitted not in lookup_records["A"] and omitted not in lookup_records["B"]
 
     assert "mailto:" not in page
+    assert "maplibre-gl@5" not in page
+    assert "maplibre-gl.js" not in page
+    assert 'data-label="uncertain"' not in page
+    assert 'data-label="renamed"' not in page
     assert 'data-layout-mode="overlay"' not in page
     assert 'class="copy-tip"' not in page
     assert 'id="sp-lookup-glyph"' not in page
@@ -424,7 +445,7 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
     assert "·" not in page and "&middot;" not in page
 
     # Revisiting a pair after labeling shows the previous decision for easy override
-    client.post("/places/store-label", data={**key_form(key), "label": "renamed", "notes": "rebranded"})
+    client.post("/places/store-label", data={**key_form(key), "label": "renamed_rebranded", "notes": "rebranded"})
     revisited = client.get(pair_url(app, key)).get_data(as_text=True)
     assert "Previously labeled: Renamed / Rebranded" in revisited
     assert "rebranded" in revisited
@@ -502,10 +523,14 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     actions_json = json.dumps([
         {"label": "OSM", "icon": "map", "place": "address", "url": "https://www.openstreetmap.org/?mlat={lat}&mlon={lon}"}
     ])
+    styles_json = json.dumps([
+        {"id": "custom-1", "name": "My Vector", "kind": "street", "url": "https://tiles.openfreemap.org/styles/bright"}
+    ])
     shared_settings = {
-        "style": "https://tiles.openfreemap.org/styles/bright",
-        "thematic": "openfreemap-liberty",
+        "style": "custom-1",
+        "thematic": "custom-1",
         "satellite": "esri-satellite",
+        "styles": styles_json,
         "hl": "0",
         "hl_color": "3B82F6",
         "pin": "1",
@@ -519,9 +544,10 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     expected_docked = {
         "view": ["vertical"],
         "split": ["62"],
-        "style": ["https://tiles.openfreemap.org/styles/bright"],
-        "thematic": ["openfreemap-liberty"],
+        "style": ["custom-1"],
+        "thematic": ["custom-1"],
         "satellite": ["esri-satellite"],
+        "styles": [styles_json],
         "hl": ["0"],
         "hl_color": ["3b82f6"],
         "pin": ["1"],
@@ -542,9 +568,10 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
         "view": ["vertical"],
         "float": ["1"],
         "rect": ["120,80,520,410"],
-        "style": ["https://tiles.openfreemap.org/styles/bright"],
-        "thematic": ["openfreemap-liberty"],
+        "style": ["custom-1"],
+        "thematic": ["custom-1"],
         "satellite": ["esri-satellite"],
+        "styles": [styles_json],
         "hl": ["0"],
         "hl_color": ["3b82f6"],
         "pin": ["1"],
@@ -621,6 +648,7 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
         "hl_color": "#3b82f6",
         "pin": "true",
         "actions": '{"not":"a-list"}',
+        "styles": '{"not":"a-list"}',
     })
     bad_resp = client.get(f"/places/label?{bad_qs}")
     assert bad_resp.status_code == 302
@@ -635,12 +663,13 @@ def test_places_ui_state_url_params_preserved_across_redirects(app, client):
     assert unicode_rect.status_code == 302
     assert parse_qs(urlsplit(unicode_rect.headers["Location"]).query) == {"float": ["1"]}
 
-    # Oversized actions (> 4096 chars) and invalid JSON are rejected
+    # Oversized actions/styles (> 4096 chars) and invalid JSON are rejected
     too_long = "[" + ",".join('"x"' for _ in range(1200)) + "]"
     assert len(too_long) > 4096
-    long_resp = client.get(f"/places/label?{urlencode({'actions': too_long})}")
-    assert long_resp.status_code == 302
-    assert urlsplit(long_resp.headers["Location"]).query == ""
+    for param in ("actions", "styles"):
+        long_resp = client.get(f"/places/label?{urlencode({param: too_long})}")
+        assert long_resp.status_code == 302
+        assert urlsplit(long_resp.headers["Location"]).query == ""
 
     key = DEFAULT_KEYS[0]
     post = client.post(

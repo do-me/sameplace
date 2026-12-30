@@ -862,8 +862,8 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
 
 :is(.sp-verdict-badge, .sp-label-tag).match { background: var(--sp-match); color: #ffffff; }
 :is(.sp-verdict-badge, .sp-label-tag).no_match { background: var(--sp-no-match); color: #ffffff; }
-.sp-verdict-badge:is(.renamed, .moved, .uncertain, .none) { background: var(--sp-surface); color: var(--omf-navy); border: 1.5px solid var(--omf-navy); }
-.sp-label-tag:is(.renamed, .moved, .uncertain) { background: var(--sp-surface); color: var(--omf-navy); border: 1px solid var(--omf-navy); }
+.sp-verdict-badge:is(.renamed_rebranded, .moved, .unsure, .none) { background: var(--sp-surface); color: var(--omf-navy); border: 1.5px solid var(--omf-navy); }
+.sp-label-tag:is(.renamed_rebranded, .moved, .unsure) { background: var(--sp-surface); color: var(--omf-navy); border: 1px solid var(--omf-navy); }
 
 .sp-vote-counts { display: flex; flex-wrap: wrap; gap: 0.55rem; font-size: 0.76rem; font-variant-numeric: tabular-nums; color: var(--sp-ink-muted); }
 .sp-vote-counts .has-votes { color: var(--sp-ink); font-weight: 700; }
@@ -921,7 +921,7 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
 .sp-toast.is-visible { opacity: 1; }
 .sp-toast.match { background: var(--sp-match); }
 .sp-toast.no_match { background: var(--sp-no-match); }
-.sp-toast:is(.renamed, .moved, .uncertain) { background: var(--omf-navy); }
+.sp-toast:is(.renamed_rebranded, .moved, .unsure) { background: var(--omf-navy); }
 
 /* ==========================================================================
    MapLibre Map Pins, Satellite Toggle & Expert Layer Control
@@ -1047,12 +1047,6 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
 .sp-ml-layer-dot { inline-size: 7px; block-size: 7px; border-radius: 50%; border: 1.5px solid var(--sp-border-strong); flex: none; }
 .sp-ml-layer-opt.is-active .sp-ml-layer-dot { background: var(--omf-blue); border-color: var(--omf-blue); }
 
-.sp-ml-custom-style { margin-block-start: 0.35rem; padding-block-start: 0.3rem; border-block-start: 1px solid var(--sp-border); }
-.sp-ml-custom-row { display: flex; gap: 0.25rem; padding-inline: 0.25rem; margin-block-start: 0.2rem; }
-.sp-ml-custom-row input { flex: 1 1 auto; min-inline-size: 0; padding: 0.24rem 0.4rem; border: 1px solid var(--sp-border-strong); border-radius: 4px; font-size: 0.72rem; font-family: var(--sp-font-mono); }
-.sp-ml-custom-row button { appearance: none; padding: 0.24rem 0.5rem; border: none; border-radius: 4px; background: var(--omf-navy); color: #ffffff; font-size: 0.72rem; font-weight: 600; cursor: pointer; }
-.maplibregl-ctrl .sp-ml-custom-row button:not(:disabled):hover { background-color: var(--omf-dark); color: #ffffff; }
-
 .sp-gmaps-toggle {
   appearance: none;
   position: absolute;
@@ -1143,6 +1137,53 @@ body.sp-workspace-body { block-size: 100dvh; overflow: hidden; }
 .sp-setting-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
 .sp-setting-field { display: flex; flex-direction: column; gap: 0.3rem; }
 .sp-setting-select { min-block-size: 1.95rem; padding: 0.22rem 0.5rem; font-size: 0.78rem; }
+
+/* Collapsible custom map style disclosure (modern-web-guidance: accordion) */
+.sp-style-details > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--omf-blue);
+  cursor: pointer;
+  padding-block: 0.1rem;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sp-style-details > summary::-webkit-details-marker { display: none; }
+.sp-style-details > summary::before {
+  content: "";
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  border-inline-end: 1.8px solid currentColor;
+  border-block-end: 1.8px solid currentColor;
+  transform: rotate(-45deg);
+  margin-inline-start: 0.1rem;
+  flex: none;
+}
+.sp-style-details[open] > summary::before { transform: rotate(45deg); }
+.sp-style-details::details-content { interpolate-size: allow-keywords; overflow: clip; contain: layout; }
+.sp-style-details:not([open])::details-content { block-size: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .sp-style-details > summary::before { transition: transform 0.16s ease; }
+  .sp-style-details::details-content { transition: block-size 0.2s ease, content-visibility 0.2s ease allow-discrete, display 0.2s ease allow-discrete; }
+}
+@media (hover: hover) {
+  .sp-style-details > summary:hover { color: var(--omf-navy); }
+}
+.sp-style-details-body { display: flex; flex-direction: column; gap: 0.4rem; padding-block-start: 0.38rem; }
+.sp-style-kind-tag {
+  font-size: 0.67rem;
+  font-weight: 600;
+  color: var(--sp-ink-muted);
+  background: var(--sp-subtle);
+  border: 1px solid var(--sp-border);
+  border-radius: 3px;
+  padding: 0.08rem 0.34rem;
+  flex: none;
+}
 
 .sp-setting-toggle { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; cursor: pointer; }
 .sp-setting-toggle-text { display: flex; flex-direction: column; gap: 0.14rem; min-inline-size: 0; }

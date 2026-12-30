@@ -16,7 +16,7 @@
   const VALID_LAYOUTS = ['horizontal', 'vertical'];
   const URL_STATE_KEYS = [
     'view', 'float', 'split', 'rect', 'style',
-    'thematic', 'satellite', 'hl', 'hl_color', 'pin', 'actions',
+    'thematic', 'satellite', 'styles', 'hl', 'hl_color', 'pin', 'actions',
   ];
   const DEFAULT_GUIDE_URL = 'https://docs.overturemaps.org/guides/places/labeling-guide/';
   const SVG_NS = 'http://www.w3.org/2000/svg';

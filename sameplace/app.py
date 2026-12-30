@@ -549,9 +549,9 @@ def _summarize_labels(counts: dict, label: Optional[str]) -> str:
 PLACES_LABEL_DISPLAY = {
     "match": "Match",
     "no_match": "No match",
-    "renamed": "Renamed / Rebranded",
+    "renamed_rebranded": "Renamed / Rebranded",
     "moved": "Moved",
-    "uncertain": "Unsure",
+    "unsure": "Unsure",
 }
 
 
@@ -637,13 +637,14 @@ def _ui_state_params(mapping) -> Dict[str, str]:
     if (mapping.get("pin") or "").strip() == "1":
         out["pin"] = "1"
 
-    actions = (mapping.get("actions") or "").strip()
-    if actions and len(actions) <= 4096:
-        try:
-            if isinstance(json.loads(actions), list):
-                out["actions"] = actions
-        except ValueError:
-            pass
+    for key in ("actions", "styles"):
+        raw = (mapping.get(key) or "").strip()
+        if raw and len(raw) <= 4096:
+            try:
+                if isinstance(json.loads(raw), list):
+                    out[key] = raw
+            except ValueError:
+                pass
 
     return out
 

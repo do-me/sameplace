@@ -54,7 +54,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css" />
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css" />
     <link rel="stylesheet" href="{{ url_for('static', filename='css/places.css') }}" />
     {% endif %}
 
@@ -74,9 +74,8 @@
     {% block body %}{% endblock %}
 
     {% if g.ft != 'buildings' %}
-    <script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
     <script src="{{ url_for('static', filename='js/places_ui.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/places_map.js') }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/places_map.js') }}"></script>
     {% endif %}
     {% block scripts %}{% endblock %}
 </body>

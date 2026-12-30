@@ -322,9 +322,8 @@ body {
 }
 
 #label-feedback.unsure,
-#label-feedback.uncertain,
 #label-feedback.moved,
-#label-feedback.renamed {
+#label-feedback.renamed_rebranded {
     color: #f0ad4e;
 }
 
