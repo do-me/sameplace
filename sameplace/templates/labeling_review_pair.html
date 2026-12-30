@@ -112,11 +112,11 @@
     {% if places %}
     document.addEventListener('DOMContentLoaded', function() {
         window.SameplaceUI?.bindKeydown({
-            handledKeys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'r', 'R'],
+            handledKeys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'r'],
             onKey: (key) => {
                 if (key === 'ArrowLeft' || key === 'ArrowUp') previousPair();
                 else if (key === 'ArrowRight' || key === 'ArrowDown') nextPair();
-                else if (key.toLowerCase() === 'r') relabel();
+                else if (key === 'r') relabel();
             },
         });
     });

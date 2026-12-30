@@ -1428,8 +1428,9 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
       return true;
     },
     bindKeydown({ handledKeys, onKey, shouldIgnore }) {
-      const handled = new Set(handledKeys || []);
-      const sharedKeys = new Set(['g', 'G', 's', 'S', 'c', 'C']);
+      const norm = (k) => (k.length === 1 ? k.toLowerCase() : k);
+      const handled = new Set((handledKeys || []).map(norm));
+      const sharedKeys = new Set(['g', 's', 'c']);
       document.addEventListener('keydown', (event) => {
         if (shouldIgnore?.(event)) return;
         if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -1445,12 +1446,13 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
         }
         if (this.hasOpenPopover()) return;
 
-        const isHandled = handled.has(event.key) || sharedKeys.has(event.key);
-        const isLookup = !isHandled && this.hasLookupShortcut(event.key);
+        const key = norm(event.key);
+        const isHandled = handled.has(key) || sharedKeys.has(key);
+        const isLookup = !isHandled && this.hasLookupShortcut(key);
         if (!isHandled && !isLookup) return;
 
         if (
-          (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+          (key === 'ArrowLeft' || key === 'ArrowRight') &&
           ae?.classList?.contains('sp-table-scroll') &&
           ae.scrollWidth > ae.clientWidth
         ) return;
@@ -1458,12 +1460,11 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
         event.preventDefault();
         if (event.repeat) return;
 
-        const lower = event.key.toLowerCase();
-        if (handled.has(event.key)) onKey(event.key);
-        else if (lower === 'g') this.openGuide();
-        else if (lower === 's') this.toggleSatellite();
-        else if (lower === 'c') this.recenterMap();
-        else this.handleLookupShortcut(event.key);
+        if (handled.has(key)) onKey(key);
+        else if (key === 'g') this.openGuide();
+        else if (key === 's') this.toggleSatellite();
+        else if (key === 'c') this.recenterMap();
+        else this.handleLookupShortcut(key);
       });
     },
     focusNotes: () => document.getElementById('label-notes')?.focus(),

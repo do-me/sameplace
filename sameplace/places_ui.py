@@ -33,7 +33,6 @@ FILTERED_QUEUE_LABELS: Dict[str, str] = {
 _RECT_RE = re.compile(r"[0-9]{1,5},[0-9]{1,5},[0-9]{1,5},[0-9]{1,5}")
 _BASEMAP_ID_RE = re.compile(r"[a-z0-9-]{1,64}")
 _HEX_COLOR_RE = re.compile(r"[0-9a-fA-F]{6}")
-_HEX_WITH_HASH_RE = re.compile(r"^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$", re.IGNORECASE)
 _URL_SPLIT_RE = re.compile(r",\s+|,(?=https?://)", re.IGNORECASE)
 _LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _TRACKING_PARAMS = frozenset({"fbclid", "gclid"})
@@ -44,10 +43,10 @@ _ALLOWED_LOOKUP_PLACEHOLDERS = frozenset({
 
 def compute_match_ink(hex_color: str) -> str:
     """Darken hex_color via binary search to meet >= 4.8:1 WCAG AA contrast on tinted cells."""
-    match = _HEX_WITH_HASH_RE.match(str(hex_color or ""))
-    if not match or hex_color.lower() == DEFAULT_MATCH_COLOR:
+    raw = str(hex_color or "")
+    if not raw.startswith("#") or not _HEX_COLOR_RE.fullmatch(raw[1:]) or raw.lower() == DEFAULT_MATCH_COLOR:
         return DEFAULT_MATCH_INK
-    r, g, b = (int(match.group(i), 16) for i in (1, 2, 3))
+    r, g, b = (int(raw[i : i + 2], 16) for i in (1, 3, 5))
 
     def lin(c: float) -> float:
         s = c / 255.0

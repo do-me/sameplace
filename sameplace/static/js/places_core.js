@@ -59,7 +59,7 @@ export function isSafeCustomUrl(raw, maxLen = 2048) {
     typeof raw !== 'string' ||
     !raw ||
     raw.length > maxLen ||
-    !/^https?:\/\//i.test(raw) ||
+    !/^https?:\/\/[^/]/i.test(raw) ||
     raw.includes('\\') ||
     /[\s\u0000-\u001f\u007f]/.test(raw)
   ) {

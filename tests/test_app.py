@@ -914,9 +914,11 @@ def test_places_review_and_tutorial_render_cleanly(app, client):
 
 
 def test_places_server_rendered_html_state_and_match_ink(app, client):
+    import re
     from sameplace.places_ui import DEFAULT_MATCH_COLOR, DEFAULT_MATCH_INK, compute_match_ink
 
     assert compute_match_ink(DEFAULT_MATCH_COLOR) == DEFAULT_MATCH_INK
+    assert compute_match_ink("#16a34a\n") == DEFAULT_MATCH_INK
     assert compute_match_ink("not-a-hex") == DEFAULT_MATCH_INK
 
     # Verify WCAG AA >= 4.8:1 contrast across bright and dark colors (matching places_core.js)
@@ -933,10 +935,13 @@ def test_places_server_rendered_html_state_and_match_ink(app, client):
     expected_blue_ink = compute_match_ink("#2563eb")
     url = pair_url(app, DEFAULT_KEYS[0])
 
-    # Default URL omits extra <html> attributes and has no inline FOUC <head> script
+    # Default URL omits extra <html> attributes and has no inline FOUC <script> inside <head>
     default_html = client.get(url).get_data(as_text=True)
     assert '<html lang="en">' in default_html
-    assert "__sameplaceMatchInk" not in default_html
+    assert "function matchInk" not in default_html
+    head_match = re.search(r"<head>(.*?)</head>", default_html, re.S)
+    assert head_match is not None
+    assert "<script>" not in head_match.group(1)
 
     # Valid query params render explicit safe <html> attributes server-side
     styled_html = client.get(f"{url}?hl=0&hl_color=2563eb&pin=1").get_data(as_text=True)

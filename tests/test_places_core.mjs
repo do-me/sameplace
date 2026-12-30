@@ -40,6 +40,8 @@ test('isSafeCustomUrl enforces HTTPS except local dev hosts', () => {
   assert.equal(isSafeCustomUrl('https://example.com:99999/style.json'), false);
   assert.equal(isSafeCustomUrl('https:example.com/style.json'), false);
   assert.equal(isSafeCustomUrl('http:localhost:8080/style.json'), false);
+  assert.equal(isSafeCustomUrl('https:///example.com/style.json'), false);
+  assert.equal(isSafeCustomUrl('http:///localhost:8080/style.json'), false);
   assert.equal(isSafeCustomUrl('javascript:alert(1)'), false);
   assert.equal(isSafeCustomUrl('data:text/html,hi'), false);
   assert.equal(isSafeCustomUrl('https://example.com/a b'), false);
