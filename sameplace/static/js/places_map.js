@@ -57,7 +57,7 @@ const BASEMAPS = [
   { id: 'osm-raster', name: 'OSM Standard (Raster)', group: 'Imagery & Raster', kind: 'street', style: OSM_RASTER_STYLE },
   { id: 'arcgis-3d-terrain', name: 'Satellite + 3D Terrain', group: 'Imagery & Raster', kind: 'satellite', style: 'https://gist.githubusercontent.com/do-me/c67c3e101d9ade662c4986bb03e1f309/raw/661a6000de28d034384618ddd407479f91836703/style.json' },
 ];
-const BUILTIN_IDS = new Set(BASEMAPS.map((b) => b.id));
+const BUILTIN_IDS = new Set([...BASEMAPS.map((b) => b.id), 'custom-url']);
 
 function latLonToTile(lat, lon, zoom) {
   const n = Math.pow(2, zoom);
@@ -327,12 +327,12 @@ async function initPlacesMap(container) {
   function resolveStyle(id) {
     const match = allBasemaps().find((b) => b.id === id);
     if (match) return match;
-    if (isSafeStyleUrl(id)) return { id: 'custom-url', name: 'Custom Style', kind: 'street', style: id };
+    if (isSafeStyleUrl(id)) return { id: 'custom-url', name: 'Custom Style', kind: 'street', style: id, rawUrl: true };
     return allBasemaps().find((b) => b.id === mapState.defaultThematicId) || BASEMAPS[0];
   }
 
   function styleParamFor(entry) {
-    if (entry.id === 'custom-url') return entry.style;
+    if (entry.rawUrl) return entry.style;
     return entry.id === mapState.defaultThematicId ? null : entry.id;
   }
 
