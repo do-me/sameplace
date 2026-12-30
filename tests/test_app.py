@@ -366,8 +366,6 @@ def test_places_ui_renders_pr143_labels_guide_and_prior_vote(app, client):
         'id="sp-lookup-add-form"',
         'id="sp-lookup-preset"',
         'id="sp-lookup-place"',
-        '<option value="address">Address</option>',
-        '<option value="operating_status">Status</option>',
         'id="sp-lookup-icon-btn"',
         'id="sp-icon-picker"',
         'id="sp-picker-tab-icons"',
@@ -913,4 +911,43 @@ def test_places_review_and_tutorial_render_cleanly(app, client):
     assert "const HAS_PREV = false;" in review_unlabeled
     assert "const HAS_NEXT = false;" in review_unlabeled
     assert "/places/review/-1" not in review_unlabeled
+
+
+def test_places_server_rendered_html_state_and_match_ink(app, client):
+    from sameplace.places_ui import DEFAULT_MATCH_COLOR, DEFAULT_MATCH_INK, compute_match_ink
+
+    assert compute_match_ink(DEFAULT_MATCH_COLOR) == DEFAULT_MATCH_INK
+    assert compute_match_ink("not-a-hex") == DEFAULT_MATCH_INK
+
+    # Verify WCAG AA >= 4.8:1 contrast across bright and dark colors (matching places_core.js)
+    def rel_lum(hex_str: str) -> float:
+        r, g, b = (int(hex_str[i : i + 2], 16) / 255.0 for i in (1, 3, 5))
+        lin = lambda s: s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+
+    for color in ("#2563eb", "#ffff00", "#00ffff", "#ffffff", "#000000", "#ef4444", "#f59e0b"):
+        ink = compute_match_ink(color)
+        contrast = (0.9301 + 0.05) / (rel_lum(ink) + 0.05)
+        assert contrast >= 4.8, f"contrast {contrast:.2f} < 4.8 for {color} -> {ink}"
+
+    expected_blue_ink = compute_match_ink("#2563eb")
+    url = pair_url(app, DEFAULT_KEYS[0])
+
+    # Default URL omits extra <html> attributes and has no inline FOUC <head> script
+    default_html = client.get(url).get_data(as_text=True)
+    assert '<html lang="en">' in default_html
+    assert "__sameplaceMatchInk" not in default_html
+
+    # Valid query params render explicit safe <html> attributes server-side
+    styled_html = client.get(f"{url}?hl=0&hl_color=2563eb&pin=1").get_data(as_text=True)
+    assert (
+        f'<html lang="en" data-highlight-matches="off" data-pin-leaderboard="on" '
+        f'style="--sp-same-color: #2563eb; --sp-same-ink: {expected_blue_ink};">'
+    ) in styled_html
+
+    # Invalid hl_color (including injection attempt) is ignored cleanly
+    bad_html = client.get(f'{url}?hl_color=2563eb";onclick="alert(1)&hl=1&pin=true').get_data(as_text=True)
+    assert '<html lang="en">' in bad_html
+    assert "--sp-same-color" not in bad_html
+    assert "alert(1)" not in bad_html
 

@@ -1,49 +1,8 @@
 {% extends "base.html" %}
 
-{% block map_assets %}{% if g.ft == 'places' %}{% include "_places_map_assets.html" %}{% endif %}{% endblock %}
+{% block html_attrs %}{% if g.ft == 'places' and places_html_state %}{% if places_html_state.highlight_off %} data-highlight-matches="off"{% endif %}{% if places_html_state.pin_leaderboard %} data-pin-leaderboard="on"{% endif %}{% if places_html_state.match_color %} style="--sp-same-color: {{ places_html_state.match_color }}; --sp-same-ink: {{ places_html_state.match_ink }};"{% endif %}{% endif %}{% endblock %}
 
-{% block head %}
-{% if g.ft == 'places' %}
-<script>
-  (function () {
-    var DEFAULT_MATCH_COLOR = '#16a34a';
-    var DEFAULT_MATCH_INK = '#166534';
-    function matchInk(hex) {
-      var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-      if (!m) return DEFAULT_MATCH_INK;
-      if (hex.toLowerCase() === DEFAULT_MATCH_COLOR) return DEFAULT_MATCH_INK;
-      var r = parseInt(m[1], 16), g = parseInt(m[2], 16), b = parseInt(m[3], 16);
-      function lin(c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
-      function lum(t) { return 0.2126 * lin(r * t) + 0.7152 * lin(g * t) + 0.0722 * lin(b * t); }
-      var maxL = (0.9301 + 0.05) / 4.8 - 0.05;
-      var lo = 0, hi = 1;
-      if (lum(1) > maxL) {
-        for (var i = 0; i < 16; i++) {
-          var mid = (lo + hi) / 2;
-          if (lum(mid) > maxL) hi = mid; else lo = mid;
-        }
-      } else { lo = 1; }
-      function h(c) { return Math.max(0, Math.min(255, Math.floor(c * lo))).toString(16).padStart(2, '0'); }
-      return '#' + h(r) + h(g) + h(b);
-    }
-    try {
-      var root = document.documentElement;
-      var params = new URLSearchParams(window.location.search);
-      if (params.get('hl') === '0') root.dataset.highlightMatches = 'off';
-      var mc = (params.get('hl_color') || '').trim().toLowerCase();
-      if (/^[0-9a-f]{6}$/.test(mc) && ('#' + mc) !== DEFAULT_MATCH_COLOR) {
-        var hex = '#' + mc;
-        root.style.setProperty('--sp-same-color', hex);
-        root.style.setProperty('--sp-same-ink', matchInk(hex));
-      }
-      if (params.get('pin') === '1') {
-        root.dataset.pinLeaderboard = 'on';
-      }
-    } catch (e) {}
-  })();
-</script>
-{% endif %}
-{% endblock %}
+{% block map_assets %}{% if g.ft == 'places' %}{% include "_places_map_assets.html" %}{% endif %}{% endblock %}
 
 {% block map_scripts %}{% if g.ft == 'places' %}<script type="module" src="{{ url_for('static', filename='js/places_map.js') }}"></script>{% endif %}{% endblock %}
 
@@ -309,11 +268,7 @@
             <svg class="sp-icon-picker-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
           </button>
           <input type="text" id="sp-lookup-label" class="sp-input sp-lookup-input" placeholder="Label" maxlength="40" aria-label="Button label" />
-          <select id="sp-lookup-place" class="sp-select sp-lookup-place-select" aria-label="Button placement" title="Where to place this button">
-            {% for val, lbl in (('record', 'Record'), ('name', 'Name'), ('address', 'Address'), ('taxonomy', 'Taxonomy'), ('phone', 'Phone'), ('website', 'Website'), ('socials', 'Socials'), ('email', 'Email'), ('brand', 'Brand'), ('confidence', 'Confidence'), ('operating_status', 'Status'), ('provider', 'Provider')) %}
-            <option value="{{ val }}"{% if val == 'record' %} selected{% endif %}>{{ lbl }}</option>
-            {% endfor %}
-          </select>
+          <select id="sp-lookup-place" class="sp-select sp-lookup-place-select" aria-label="Button placement" title="Where to place this button"></select>
         </div>
 
         <div id="sp-icon-picker" class="sp-icon-picker" role="dialog" aria-label="Choose icon or emoji" hidden>

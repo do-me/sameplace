@@ -172,6 +172,7 @@ def inject_helpers():
         is_buildings=is_buildings,
         places_label_display=places_ui.PLACES_LABEL_DISPLAY,
         places_guide_url=places_ui.PLACES_GUIDE_URL,
+        places_html_state=places_ui.html_state_from_args(request.args) if ft == "places" else {},
     )
 
 

@@ -15,6 +15,7 @@ import {
   computeMatchInk,
   el,
   formatRectParam,
+  minFloatWidth,
   parseRectParam,
   resolveLookupUrl,
   sanitizeGlyph,
@@ -25,7 +26,6 @@ import {
 const DEFAULT_VERTICAL_SPLIT = 60;
 const MAX_LOOKUP_ACTIONS = 12;
 const VALID_LAYOUTS = ['horizontal', 'vertical'];
-const DEFAULT_GUIDE_URL = 'https://docs.overturemaps.org/guides/places/labeling-guide/';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
   /* ---------- Reusable Event & Pointer Helpers ---------- */
@@ -238,13 +238,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
     window.addEventListener('resize', dismissNow);
   }
 
-  /* ---------- Popover & Switch Fallbacks ---------- */
-  const popoverToggleHandlers = new Map();
-
-  function getOpenPopover() {
-    const sel = Object.hasOwn(HTMLElement.prototype, 'popover') ? ':popover-open' : '.\\:popover-open';
-    return document.querySelector(`[popover].sp-popover${sel}`);
-  }
+  /* ---------- Popover Anchor-Positioning & Switch Fallbacks ---------- */
+  const getOpenPopover = () => document.querySelector('[popover].sp-popover:popover-open');
 
   function positionPopoverFallback(trigger, target) {
     if (!trigger || !target || window.CSS?.supports?.('position-area', 'block-end')) return;
@@ -257,59 +252,20 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
     });
   }
 
-  function initPopoverFallback() {
-    const hasNative = Object.hasOwn(HTMLElement.prototype, 'popover');
-    const hasAnchor = Boolean(window.CSS?.supports?.('position-area', 'block-end'));
+  function initPopoverPositioning() {
+    if (window.CSS?.supports?.('position-area', 'block-end')) return;
     const pairs = Array.from(document.querySelectorAll('[popovertarget]'))
       .map((trigger) => ({ trigger, target: document.getElementById(trigger.getAttribute('popovertarget')) }))
       .filter((p) => p.target);
     if (!pairs.length) return;
 
-    if (!hasAnchor) {
-      window.addEventListener('resize', () => {
-        const m = pairs.find((p) => p.target === getOpenPopover());
-        if (m) positionPopoverFallback(m.trigger, m.target);
-      });
-      if (hasNative) {
-        pairs.forEach(({ trigger, target }) =>
-          target.addEventListener('beforetoggle', (e) => e.newState === 'open' && positionPopoverFallback(trigger, target))
-        );
-      }
-    }
-    if (hasNative) return;
-
-    const setOpen = (popover, open) => {
-      const wasOpen = popover.classList.contains(':popover-open');
-      if (wasOpen === open) return;
-      popover.classList.toggle(':popover-open', open);
-      popover.dispatchEvent(Object.assign(new Event('toggle'), { newState: open ? 'open' : 'closed' }));
-    };
-
-    const toggleFallback = (trigger, target) => {
-      const willOpen = !target.classList.contains(':popover-open');
-      pairs.forEach((p) => p.target !== target && setOpen(p.target, false));
-      setOpen(target, willOpen);
-      if (willOpen) positionPopoverFallback(trigger, target);
-    };
-
-    pairs.forEach(({ trigger, target }) => {
-      popoverToggleHandlers.set(target.id, () => toggleFallback(trigger, target));
-      trigger.addEventListener('click', () => toggleFallback(trigger, target));
+    window.addEventListener('resize', () => {
+      const m = pairs.find((p) => p.target === getOpenPopover());
+      if (m) positionPopoverFallback(m.trigger, m.target);
     });
-
-    document.addEventListener('click', (e) => {
-      pairs.forEach(({ trigger, target }) => {
-        if (!eventHitsAny(e, target, trigger)) setOpen(target, false);
-      });
-    });
-
-    document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      const open = pairs.find((p) => p.target.classList.contains(':popover-open'));
-      if (!open) return;
-      setOpen(open.target, false);
-      open.trigger.focus({ preventScroll: true });
-    });
+    pairs.forEach(({ trigger, target }) =>
+      target.addEventListener('beforetoggle', (e) => e.newState === 'open' && positionPopoverFallback(trigger, target))
+    );
   }
 
   function applySwitchFallback(input) {
@@ -536,8 +492,6 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
     out.url = action.url;
     return out;
   }
-
-  const isDefaultActionList = (actions) => actions.length === 0;
 
   function loadUrlLookupActions() {
     try {
@@ -856,7 +810,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
       );
     }
 
-    const serializeActionsParam = (list) => (isDefaultActionList(list) ? null : JSON.stringify(list.map(serializeAction)));
+    const serializeActionsParam = (list) => (list.length === 0 ? null : JSON.stringify(list.map(serializeAction)));
     const persistAndRender = () => {
       SameplaceState.setParams({ actions: serializeActionsParam(actions) });
       renderSettingsList();
@@ -932,7 +886,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
     function renderSettingsList() {
       if (!listEl) return;
-      if (resetBtn) resetBtn.disabled = isDefaultActionList(actions);
+      if (resetBtn) resetBtn.disabled = actions.length === 0;
       if (!actions.length) {
         return listEl.replaceChildren(el('p', { class: 'sp-lookup-empty' }, 'No lookup buttons configured. Pick a preset or enter a custom URL below.'));
       }
@@ -1075,6 +1029,12 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
       }));
     }
 
+    if (placeSel) {
+      placeSel.replaceChildren(
+        ...LOOKUP_PLACEMENTS.map((p) => el('option', { value: p.id, selected: p.id === 'record' }, p.label))
+      );
+    }
+
     const presetLookup = new Map();
     if (presetSel) {
       presetSel.replaceChildren(
@@ -1211,7 +1171,6 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
     const FLOAT_MARGIN = 8;
     const MIN_FLOAT_HEIGHT = 210;
 
-    const minFloatWidth = (layout) => (layout === 'horizontal' ? 420 : 320);
     const isDesktopFloat = () => workspace.dataset.floating === 'true' && window.innerWidth > 860;
     const getPanelRelRect = () => {
       const ws = workspace.getBoundingClientRect();
@@ -1448,16 +1407,11 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
   window.SameplaceUI = {
     hasOpenPopover: () => Boolean(getOpenPopover()),
-    toggleShortcuts() {
-      const pop = document.getElementById('places-shortcuts-popover');
-      if (!pop) return;
-      if (Object.hasOwn(HTMLElement.prototype, 'popover') && typeof pop.togglePopover === 'function') {
-        pop.togglePopover();
-      } else {
-        popoverToggleHandlers.get(pop.id)?.();
-      }
+    toggleShortcuts: () => document.getElementById('places-shortcuts-popover')?.togglePopover?.(),
+    openGuide() {
+      const href = document.querySelector('[data-guide-link]')?.href;
+      if (href) window.open(href, '_blank', 'noopener,noreferrer');
     },
-    openGuide: () => window.open(document.querySelector('[data-guide-link]')?.href || DEFAULT_GUIDE_URL, '_blank', 'noopener,noreferrer'),
     toggleSatellite: () => window.SameplaceMap?.toggleSatellite(),
     recenterMap: (animate = true) => window.SameplaceMap?.recenter(animate),
     hasLookupShortcut(rawKey) {
@@ -1473,12 +1427,51 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
       if (link?.href) window.open(link.href, '_blank', 'noopener,noreferrer');
       return true;
     },
+    bindKeydown({ handledKeys, onKey, shouldIgnore }) {
+      const handled = new Set(handledKeys || []);
+      const sharedKeys = new Set(['g', 'G', 's', 'S', 'c', 'C']);
+      document.addEventListener('keydown', (event) => {
+        if (shouldIgnore?.(event)) return;
+        if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+        const ae = document.activeElement;
+        const tag = ae?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae?.isContentEditable) return;
+
+        if (event.key === '?') {
+          event.preventDefault();
+          if (!event.repeat) this.toggleShortcuts();
+          return;
+        }
+        if (this.hasOpenPopover()) return;
+
+        const isHandled = handled.has(event.key) || sharedKeys.has(event.key);
+        const isLookup = !isHandled && this.hasLookupShortcut(event.key);
+        if (!isHandled && !isLookup) return;
+
+        if (
+          (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+          ae?.classList?.contains('sp-table-scroll') &&
+          ae.scrollWidth > ae.clientWidth
+        ) return;
+
+        event.preventDefault();
+        if (event.repeat) return;
+
+        const lower = event.key.toLowerCase();
+        if (handled.has(event.key)) onKey(event.key);
+        else if (lower === 'g') this.openGuide();
+        else if (lower === 's') this.toggleSatellite();
+        else if (lower === 'c') this.recenterMap();
+        else this.handleLookupShortcut(event.key);
+      });
+    },
     focusNotes: () => document.getElementById('label-notes')?.focus(),
   };
 
   function bootPlacesUI() {
     initCopyButtons();
-    initPopoverFallback();
+    initPopoverPositioning();
     initKappaColors();
     initHighlightMatches();
     initPinLeaderboard();

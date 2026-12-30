@@ -110,41 +110,15 @@
     }
 
     {% if places %}
-    function handleReviewKey(key) {
-        const lower = key.toLowerCase();
-        if (key === 'ArrowLeft' || key === 'ArrowUp') previousPair();
-        else if (key === 'ArrowRight' || key === 'ArrowDown') nextPair();
-        else if (lower === 'r') relabel();
-        else if (lower === 'g') window.SameplaceUI?.openGuide();
-        else if (lower === 's') window.SameplaceUI?.toggleSatellite();
-        else if (lower === 'c') window.SameplaceUI?.recenterMap();
-        else window.SameplaceUI?.handleLookupShortcut(key);
-    }
-
-    document.addEventListener('keydown', function(event) {
-        if (event.metaKey || event.ctrlKey || event.altKey) return;
-        const ae = document.activeElement;
-        const tag = ae?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae?.isContentEditable) return;
-        if (event.key === '?') {
-            event.preventDefault();
-            if (!event.repeat) window.SameplaceUI?.toggleShortcuts();
-            return;
-        }
-        if (window.SameplaceUI?.hasOpenPopover()) return;
-
-        const handled = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'r', 'R', 'g', 'G', 's', 'S', 'c', 'C']);
-        const isLookupKey = !handled.has(event.key) && Boolean(window.SameplaceUI?.hasLookupShortcut(event.key));
-        if (!handled.has(event.key) && !isLookupKey) return;
-        // Let horizontal arrow keys scroll the table when it has focus and overflows
-        if (
-            (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
-            ae?.classList?.contains('sp-table-scroll') &&
-            ae.scrollWidth > ae.clientWidth
-        ) return;
-        event.preventDefault();
-        if (event.repeat) return;
-        handleReviewKey(event.key);
+    document.addEventListener('DOMContentLoaded', function() {
+        window.SameplaceUI?.bindKeydown({
+            handledKeys: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'r', 'R'],
+            onKey: (key) => {
+                if (key === 'ArrowLeft' || key === 'ArrowUp') previousPair();
+                else if (key === 'ArrowRight' || key === 'ArrowDown') nextPair();
+                else if (key.toLowerCase() === 'r') relabel();
+            },
+        });
     });
     {% else %}
     document.addEventListener('keydown', function(event) {

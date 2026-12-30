@@ -156,7 +156,7 @@ class State:
 
         return mode(labels) if labels else "unsure"
 
-    def get_labeling_details(self, key: PairKey) -> tuple[dict, dict]:
+    def get_labeling_details(self, key: PairKey) -> tuple[Optional[str], dict, dict]:
         """
         Return the majority label (places: consensus label or None), label counts, and notes for a candidate pair.
         """

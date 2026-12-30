@@ -14,6 +14,8 @@ from sameplace.state import State
 
 # Single source of truth for Places UI label display names and public guide URL
 PLACES_GUIDE_URL = "https://docs.overturemaps.org/guides/places/labeling-guide/"
+DEFAULT_MATCH_COLOR = "#16a34a"
+DEFAULT_MATCH_INK = "#166534"
 
 PLACES_LABEL_DISPLAY: Dict[str, str] = {
     "match": "Match",
@@ -31,12 +33,65 @@ FILTERED_QUEUE_LABELS: Dict[str, str] = {
 _RECT_RE = re.compile(r"[0-9]{1,5},[0-9]{1,5},[0-9]{1,5},[0-9]{1,5}")
 _BASEMAP_ID_RE = re.compile(r"[a-z0-9-]{1,64}")
 _HEX_COLOR_RE = re.compile(r"[0-9a-fA-F]{6}")
+_HEX_WITH_HASH_RE = re.compile(r"^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$", re.IGNORECASE)
 _URL_SPLIT_RE = re.compile(r",\s+|,(?=https?://)", re.IGNORECASE)
 _LOCAL_HTTP_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _TRACKING_PARAMS = frozenset({"fbclid", "gclid"})
 _ALLOWED_LOOKUP_PLACEHOLDERS = frozenset({
     "name", "address", "taxonomy", "phone", "website", "socials", "email", "brand", "lat", "lon",
 })
+
+
+def compute_match_ink(hex_color: str) -> str:
+    """Darken hex_color via binary search to meet >= 4.8:1 WCAG AA contrast on tinted cells."""
+    match = _HEX_WITH_HASH_RE.match(str(hex_color or ""))
+    if not match or hex_color.lower() == DEFAULT_MATCH_COLOR:
+        return DEFAULT_MATCH_INK
+    r, g, b = (int(match.group(i), 16) for i in (1, 2, 3))
+
+    def lin(c: float) -> float:
+        s = c / 255.0
+        return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+
+    def lum(t: float) -> float:
+        return 0.2126 * lin(r * t) + 0.7152 * lin(g * t) + 0.0722 * lin(b * t)
+
+    max_l = (0.9301 + 0.05) / 4.8 - 0.05
+    lo, hi = 0.0, 1.0
+    if lum(1.0) > max_l:
+        for _ in range(16):
+            mid = (lo + hi) / 2.0
+            if lum(mid) > max_l:
+                hi = mid
+            else:
+                lo = mid
+    else:
+        lo = 1.0
+
+    def ch(c: int) -> str:
+        return f"{max(0, min(255, math.floor(c * lo))):02x}"
+
+    return f"#{ch(r)}{ch(g)}{ch(b)}"
+
+
+def html_state_from_args(args) -> Dict[str, object]:
+    """Derive server-rendered <html> state attributes from URL query params to avoid FOUC."""
+    if not args:
+        return {"highlight_off": False, "pin_leaderboard": False, "match_color": None, "match_ink": None}
+    raw_color = (args.get("hl_color") or "").strip().lower()
+    match_color = None
+    match_ink = None
+    if raw_color and _HEX_COLOR_RE.fullmatch(raw_color):
+        hex_color = f"#{raw_color}"
+        if hex_color != DEFAULT_MATCH_COLOR:
+            match_color = hex_color
+            match_ink = compute_match_ink(hex_color)
+    return {
+        "highlight_off": (args.get("hl") or "").strip() == "0",
+        "pin_leaderboard": (args.get("pin") or "").strip() == "1",
+        "match_color": match_color,
+        "match_ink": match_ink,
+    }
 
 
 def label_name(label: str, feature_type: Optional[str] = "places") -> str:
@@ -213,7 +268,7 @@ def build_pair_context(
     )
 
     attr_a, attr_b = attr[0], attr[1]
-    id_b, provider_b, id_a, provider_a = key
+    id_b, _, id_a, _ = key
 
     total_pairs = len(state.pairs)
     if n_left is None:
@@ -253,7 +308,6 @@ def build_pair_context(
 
     return {
         "distance_m": distance_m_rounded,
-        "distance_label": distance_label,
         "distance_text": distance_text,
         "distance_far": distance_valid and distance_m >= 300,
         "map_config": {
@@ -265,8 +319,6 @@ def build_pair_context(
         },
         "record_id_a": id_a,
         "record_id_b": id_b,
-        "provider_a": provider_a,
-        "provider_b": provider_b,
         "websites_a": parse_urls(attr_a.get("website")),
         "websites_b": parse_urls(attr_b.get("website")),
         "socials_a": parse_urls(attr_a.get("socials")),
@@ -285,7 +337,6 @@ def build_pair_context(
         "current_user": username or "",
         "current_user_stats": state.get_user_stats(username, user_stats),
         "current_dataset": dataset or "",
-        "current_mode": mode or "",
         "user_vote": user_vote,
         "user_note": user_note,
     }
@@ -300,23 +351,17 @@ def parse_urls(raw) -> List[Dict[str, str]]:
         if not token:
             continue
         if "://" in token:
-            try:
-                parsed = urlsplit(token)
-            except ValueError:
-                continue
-            if parsed.scheme.lower() not in ("http", "https") or not (parsed.netloc and parsed.hostname):
-                continue
             href = token
+        elif ":" in token.split("/", 1)[0]:
+            continue
         else:
-            if ":" in token.split("/", 1)[0]:
-                continue
             href = f"https://{token}"
-            try:
-                parsed = urlsplit(href)
-            except ValueError:
-                continue
-            if not (parsed.netloc and parsed.hostname):
-                continue
+        try:
+            parsed = urlsplit(href)
+        except ValueError:
+            continue
+        if parsed.scheme.lower() not in ("http", "https") or not (parsed.netloc and parsed.hostname):
+            continue
         host = parsed.netloc.lower().removeprefix("www.")
         path = parsed.path.rstrip("/")
         label = f"{host}{path}" if host else token

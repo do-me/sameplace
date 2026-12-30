@@ -213,6 +213,8 @@
 
 {% block scripts %}
 <script>
+  let submitting = false;
+
   function showFormError(message) {
     const el = document.getElementById('sp-form-error');
     if (!el) return;
@@ -225,8 +227,16 @@
     }
   }
 
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    submitting = false;
+    const btn = document.querySelector('#username-form button[type="submit"]');
+    if (btn) btn.disabled = false;
+  });
+
   async function handleFormSubmit(event) {
     event.preventDefault();
+    if (submitting) return false;
     showFormError('');
 
     const usernameEl = document.getElementById('username');
@@ -234,8 +244,12 @@
     const labelMode = document.querySelector('input[name="label_mode"]:checked')?.value || 'remaining';
     const dataset = document.getElementById('dataset')?.value;
 
-    if (!username || !/^[a-zA-Z0-9_-]+$/.test(username)) {
-      showFormError('Enter a username using letters, numbers, hyphens, or underscores.');
+    if (!username || username === 'unknown' || !/^[a-zA-Z0-9_-]+$/.test(username)) {
+      showFormError(
+        username === 'unknown'
+          ? 'Username "unknown" is reserved. Please choose another username.'
+          : 'Enter a username using letters, numbers, hyphens, or underscores.'
+      );
       usernameEl.focus();
       return false;
     }
@@ -250,21 +264,36 @@
       dataset: dataset,
     });
 
-    const START_SESSION_URL = {{ url_for('labeling.start_session') | tojson }};
-    const response = await fetch(START_SESSION_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: formData,
-    });
+    const submitBtn = event.target?.querySelector('button[type="submit"]');
+    submitting = true;
+    if (submitBtn) submitBtn.disabled = true;
+    let navigating = false;
 
-    if (response.ok) {
-      const nextUrl = {{ feature_url('labeling.label_pair') | tojson }};
-      window.location.href = window.SameplaceState ? window.SameplaceState.withState(nextUrl) : nextUrl;
-    } else {
+    try {
+      const START_SESSION_URL = {{ url_for('labeling.start_session') | tojson }};
+      const response = await fetch(START_SESSION_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: formData,
+      });
+
+      if (response.ok) {
+        navigating = true;
+        const nextUrl = {{ feature_url('labeling.label_pair') | tojson }};
+        window.location.href = window.SameplaceState ? window.SameplaceState.withState(nextUrl) : nextUrl;
+        return false;
+      }
       const text = await response.text();
       showFormError(text || 'Could not start session. Please check your inputs.');
-      return false;
+    } catch {
+      showFormError('Could not reach the server. Please check your connection and try again.');
+    } finally {
+      if (!navigating) {
+        submitting = false;
+        if (submitBtn) submitBtn.disabled = false;
+      }
     }
+    return false;
   }
 </script>
 {% endblock %}

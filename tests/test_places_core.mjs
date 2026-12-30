@@ -4,10 +4,12 @@ import test from 'node:test';
 import {
   DEFAULT_MATCH_COLOR,
   DEFAULT_MATCH_INK,
+  LOOKUP_PLACEMENTS,
   clampFloatRect,
   computeMatchInk,
   formatRectParam,
   isSafeCustomUrl,
+  minFloatWidth,
   parseRectParam,
   resolveLookupUrl,
   sanitizeGlyph,
@@ -36,6 +38,8 @@ test('isSafeCustomUrl enforces HTTPS except local dev hosts', () => {
   assert.equal(isSafeCustomUrl('http://evil.com\\@localhost/style.json'), false);
   assert.equal(isSafeCustomUrl('http://localhost:badport/style.json'), false);
   assert.equal(isSafeCustomUrl('https://example.com:99999/style.json'), false);
+  assert.equal(isSafeCustomUrl('https:example.com/style.json'), false);
+  assert.equal(isSafeCustomUrl('http:localhost:8080/style.json'), false);
   assert.equal(isSafeCustomUrl('javascript:alert(1)'), false);
   assert.equal(isSafeCustomUrl('data:text/html,hi'), false);
   assert.equal(isSafeCustomUrl('https://example.com/a b'), false);
@@ -106,7 +110,11 @@ test('computeMatchInk guarantees WCAG AA contrast >= 4.8 against tinted surface'
   }
 });
 
-test('rect parsing, formatting, and clampFloatRect keep floating panel inside workspace', () => {
+test('rect parsing, formatting, minFloatWidth, and clampFloatRect keep floating panel inside workspace', () => {
+  assert.equal(minFloatWidth('horizontal'), 420);
+  assert.equal(minFloatWidth('vertical'), 320);
+  assert.ok(LOOKUP_PLACEMENTS.some((p) => p.id === 'address' && p.label === 'Address'));
+  assert.ok(LOOKUP_PLACEMENTS.some((p) => p.id === 'operating_status' && p.label === 'Status'));
   assert.deepEqual(parseRectParam('12,34,500,320'), { left: 12, top: 34, width: 500, height: 320 });
   assert.equal(parseRectParam('-1,0,500,300'), null);
   assert.equal(parseRectParam('bad'), null);

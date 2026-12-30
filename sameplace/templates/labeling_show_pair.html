@@ -187,41 +187,32 @@
         if (inFlight) return;
         const lower = key.toLowerCase();
 
-        if (key === 'ArrowRight') {
-            submitLabel('match');
-        } else if (key === 'ArrowLeft') {
-            submitLabel('no_match');
-        } else if (key === 'ArrowDown') {
-            setHighlight(Math.min(highlighted + 1, SECONDARY_LABELS.length - 1));
-        } else if (key === 'ArrowUp') {
-            if (highlighted >= 0) setHighlight(Math.max(highlighted - 1, 0));
-        } else if (key === 'Enter') {
-            if (highlighted < 0) return;
-            submitLabel(SECONDARY_LABELS[highlighted]);
-        } else if (key === 'Escape') {
-            setHighlight(-1);
-        } else if (key === 'Backspace') {
-            window.history.back();
-        } else if (lower === 'r') {
-            submitLabel('renamed_rebranded');
-        } else if (lower === 'm') {
-            submitLabel('moved');
-        } else if (lower === 'u') {
-            submitLabel('unsure');
-        } else if (lower === 'g') {
-            window.SameplaceUI?.openGuide();
-        } else if (lower === 'n') {
-            window.SameplaceUI?.focusNotes();
-        } else if (lower === 's') {
-            window.SameplaceUI?.toggleSatellite();
-        } else if (lower === 'c') {
-            window.SameplaceUI?.recenterMap();
-        } else {
-            window.SameplaceUI?.handleLookupShortcut(key);
-        }
+        if (key === 'ArrowRight') submitLabel('match');
+        else if (key === 'ArrowLeft') submitLabel('no_match');
+        else if (key === 'ArrowDown') setHighlight(Math.min(highlighted + 1, SECONDARY_LABELS.length - 1));
+        else if (key === 'ArrowUp') { if (highlighted >= 0) setHighlight(Math.max(highlighted - 1, 0)); }
+        else if (key === 'Enter') { if (highlighted >= 0) submitLabel(SECONDARY_LABELS[highlighted]); }
+        else if (key === 'Escape') setHighlight(-1);
+        else if (key === 'Backspace') window.history.back();
+        else if (lower === 'r') submitLabel('renamed_rebranded');
+        else if (lower === 'm') submitLabel('moved');
+        else if (lower === 'u') submitLabel('unsure');
+        else if (lower === 'n') window.SameplaceUI?.focusNotes();
     }
-    {% endif %}
 
+    document.addEventListener('DOMContentLoaded', function() {
+        window.SameplaceUI?.bindKeydown({
+            handledKeys: [
+                'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+                'Enter', 'Escape', 'Backspace',
+                'r', 'R', 'm', 'M', 'u', 'U', 'n', 'N',
+            ],
+            // Ignore all keys while submitting; let Enter activate a focused link/button unless a secondary label is highlighted
+            shouldIgnore: (event) => inFlight || (event.key === 'Enter' && highlighted < 0),
+            onKey: handlePlacesKey,
+        });
+    });
+    {% else %}
     document.addEventListener('keydown', function(event) {
         if (inFlight) return;
         if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -230,34 +221,6 @@
         const tag = ae?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ae?.isContentEditable) return;
 
-        {% if places %}
-        if (event.key === '?') {
-            event.preventDefault();
-            if (!event.repeat) window.SameplaceUI?.toggleShortcuts();
-            return;
-        }
-        if (window.SameplaceUI?.hasOpenPopover()) return;
-
-        const handled = new Set([
-            'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-            'Enter', 'Escape', 'Backspace',
-            'r', 'R', 'm', 'M', 'u', 'U', 'g', 'G', 'n', 'N', 's', 'S', 'c', 'C',
-        ]);
-        const isLookupKey = !handled.has(event.key) && Boolean(window.SameplaceUI?.hasLookupShortcut(event.key));
-        if (!handled.has(event.key) && !isLookupKey) return;
-        // Let horizontal arrow keys scroll the table when it has focus and overflows
-        if (
-            (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
-            ae?.classList?.contains('sp-table-scroll') &&
-            ae.scrollWidth > ae.clientWidth
-        ) return;
-        // Let Enter activate a focused link or button unless a secondary label is highlighted
-        if (event.key === 'Enter' && highlighted < 0) return;
-
-        event.preventDefault();
-        if (event.repeat) return;
-        handlePlacesKey(event.key);
-        {% else %}
         if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '?', '/'].includes(event.key)) {
             event.preventDefault();
         }
@@ -274,8 +237,8 @@
         } else if (event.key === '?' || event.key === '/') {
             toggleLegend();
         }
-        {% endif %}
     });
+    {% endif %}
 
     function displayText(label) {
         const feedback = document.getElementById('label-feedback');

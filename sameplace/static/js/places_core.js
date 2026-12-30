@@ -55,7 +55,14 @@ export function el(tag, attrs, ...children) {
 }
 
 export function isSafeCustomUrl(raw, maxLen = 2048) {
-  if (typeof raw !== 'string' || !raw || raw.length > maxLen || raw.includes('\\') || /[\s\u0000-\u001f\u007f]/.test(raw)) {
+  if (
+    typeof raw !== 'string' ||
+    !raw ||
+    raw.length > maxLen ||
+    !/^https?:\/\//i.test(raw) ||
+    raw.includes('\\') ||
+    /[\s\u0000-\u001f\u007f]/.test(raw)
+  ) {
     return false;
   }
   try {
@@ -190,9 +197,11 @@ export function formatRectParam(rect) {
     .join(',');
 }
 
+export const minFloatWidth = (layout) => (layout === 'horizontal' ? 420 : 320);
+
 export function clampFloatRect(rect, layout, wsW, wsH, { margin = 8, minHeight = 210 } = {}) {
   if (wsW <= 0 || wsH <= 0) return rect;
-  const minW = layout === 'horizontal' ? 420 : 320;
+  const minW = minFloatWidth(layout);
   const maxW = Math.max(200, wsW - margin * 2);
   const maxH = Math.max(160, wsH - margin * 2);
   const width = Math.round(Math.max(Math.min(minW, maxW), Math.min(maxW, rect.width)));
